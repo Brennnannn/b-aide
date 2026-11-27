@@ -28,10 +28,18 @@ export const THEME_OPTIONS: SelectOption[] = [
   { label: 'Dark', value: 'dark' },
 ]
 
+/**
+ * A project B-aide works in. `path` and `completeBranch` are about this machine and live in
+ * `~/.b-aide/config.json`; an edited `setupCommand` is about the project and is committed to
+ * `b-aide/settings.json` on the complete branch (planning/language.md, Setting up a repo).
+ */
 export type ProjectSettings = {
   path: string
   name: string
-  defaultBranch: string
+  /** The branch you sign off into. `''` means the folder's checked-out branch. */
+  completeBranch: string
+  /** `''` means the command suggested from the lockfiles. */
+  setupCommand: string
   /** One glob per line. */
   ignoredPaths: string
 }
@@ -39,7 +47,8 @@ export type ProjectSettings = {
 export const emptyProject = (): ProjectSettings => ({
   path: '',
   name: '',
-  defaultBranch: 'main',
+  completeBranch: '',
+  setupCommand: '',
   ignoredPaths: '',
 })
 
@@ -254,6 +263,8 @@ export function withDefaults(saved: Partial<Settings>): Settings {
   return {
     ...DEFAULT_SETTINGS,
     ...saved,
+    // Older saves had `defaultBranch` in place of `completeBranch`
+    projects: (saved.projects ?? []).map(({ defaultBranch: _, ...project }: ProjectSettings & { defaultBranch?: string }) => ({ ...emptyProject(), ...project })),
     agents: Object.fromEntries(
       AGENTS.map((a) => [a.id, { ...a.defaults, ...saved.agents?.[a.id], maxTurns: { ...a.defaults.maxTurns, ...saved.agents?.[a.id]?.maxTurns } }]),
     ) as Record<AgentId, AgentSettings>,

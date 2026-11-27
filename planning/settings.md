@@ -11,7 +11,7 @@ Draft, 2026-11-23. The Settings page: what it holds, where each value is stored,
 
 ## Sections
 
-One long page, top to bottom. The sidebar jumps to each section (`/settings#<id>`). Both are built from one list, `SETTINGS_SECTIONS` in `src/pages/settings/settings-sections.tsx`, so they can't drift apart:
+One long page, top to bottom. The sidebar jumps to each section (`/settings#<id>`). Each section file exports a `SettingsSection` (id, label, icon, description, component); the sidebar and the page are both built from one list of them, `SETTINGS_SECTIONS` in `src/pages/settings/settings-sections.tsx`, so they can't drift apart. First-run setup (`/setup`) shows a second list, `SETUP_SECTIONS` (Projects, Accounts, Git), in a column; each section component is told which surface it's on and shows only its setup subset there:
 
 1. [General](#general)
 2. [Projects](#projects)
@@ -39,14 +39,16 @@ Advanced (log level, devtools, update channel) is parked; see [Open](#open).
 
 ## Projects
 
-A FormArray over `projects` (the list `config.ts` already keeps). Each entry:
+A FormArray over `projects` (the list `config.ts` already keeps). Adding a project is the same flow here and on `/setup` ([language.md](language.md#setting-up-a-repo)): pick the folder, B-aide runs the checks, then you confirm the fields below and press **Set up**. Each entry:
 
 | Field | Notes |
 |---|---|
-| Path | Folder picker; must be a git repo |
-| Display name | Defaults to the folder name |
-| Default branch | Detected from the repo, editable |
-| Ignored paths | Globs the agents should leave alone |
+| Path | Folder picker; must pass the checks (a git repo with a commit, git 2.38+, no `b-aide/*` branches) |
+| Complete branch | Local branches, defaulting to the checked-out one. Replaces "default branch" |
+| Setup command | Suggested from the lockfiles; blank uses the suggestion. An edit is committed to `b-aide/settings.json` on the complete branch |
+| Env files | Read-only: the ignored `.env*` files copied into every worktree |
+| Display name | Defaults to the folder name. Settings only |
+| Ignored paths | Globs the agents should leave alone. Settings only |
 
 No test or build commands: commands a project runs belong in its rules (review commands, launch checks), not in Settings. Removing an entry only forgets the project. It never touches the folder. **No per-project model or prompt overrides for now.**
 
@@ -62,7 +64,7 @@ No test or build commands: commands a project runs belong in its rules (review c
 
 ### What a connection is
 
-Every agent today is a headless `claude -p` process ([agents.md](agents.md#launching-any-agent)), signed in through `claude auth login --claudeai`. The design depends on Claude Code features: `--system-prompt-file`, the edit-rule hook, `--resume` with B-aide's session IDs, `stream-json` usage and `rate_limit_event` lines, per-session MCP config, `--max-turns`, `--permission-prompts none`.
+Every agent today is a headless `claude -p` process ([agents.md](agents.md#launching-any-agent)), signed in through `claude auth login --claudeai`. The design depends on Claude Code features: `--system-prompt-file`, `--resume` with B-aide's session IDs, `stream-json` usage and `rate_limit_event` lines, per-session MCP config, `--max-turns`, `--permission-prompts none`.
 
 So **a connection is an agent runtime plus a sign-in method**, not just a model API. A direct-to-model library (like the Vercel AI SDK) doesn't fit, because it would mean rebuilding the tools, hooks and resume ourselves.
 
@@ -74,7 +76,7 @@ So **a connection is an agent runtime plus a sign-in method**, not just a model 
 | Google | Gemini CLI | Google sign-in or API key | Needs an adapter |
 | xAI | Unknown: no official headless agent CLI known | API key | Blocked on a runtime |
 
-**An adapter** maps B-aide's launch flags to that runtime's, parses its output into the usage log, handles resume with B-aide's session IDs, scopes its MCP config, and stands in for the edit-rule hook. Hook support in the other runtimes is unverified and may decide whether build sessions can run there (see [Open](#open)).
+**An adapter** maps B-aide's launch flags to that runtime's, parses its output into the usage log, handles resume with B-aide's session IDs, and scopes its MCP config. B-aide uses no hooks (edit rules were removed 2026-11-27), so a runtime doesn't need them.
 
 **Ship order:** the Accounts UI shows all four providers from the start. Anthropic (subscription and API key) works. The others show "coming soon" until their adapter lands, OpenAI first, then Google.
 
@@ -177,7 +179,7 @@ Turning on `notify.sound` opens a file picker for the audio file. The chosen fil
 
 ## Open
 
-- **Runtimes beyond Claude Code.** Verify Codex CLI and Gemini CLI against the launch table in [agents.md](agents.md#launching-any-agent): headless mode, JSON usage output, resume with our session ID, scoped MCP, permission denial, turn limits, and above all a hook for edit rules. Find a runtime for xAI, or drop it.
+- **Runtimes beyond Claude Code.** Verify Codex CLI and Gemini CLI against the launch table in [agents.md](agents.md#launching-any-agent): headless mode, JSON usage output, resume with our session ID, scoped MCP, permission denial, and turn limits. Find a runtime for xAI, or drop it.
 - **Two ways to add MCP servers.** Rules can already name MCP servers; per-agent tools adds a second way. Decide whether both stay, or whether Settings only shows what rules add.
 - **Co-author trailers** once commits are authored as you: keep them (current lean) or make them a toggle.
 - **Concurrency default:** set it from measured usage.

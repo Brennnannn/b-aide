@@ -1,4 +1,4 @@
-import type { Status } from '../../shared/api-types'
+import type { ProjectInspection, Status } from '../../shared/api-types'
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -18,5 +18,8 @@ export const api = {
   logout: () => request<Status>('POST', '/api/auth/logout'),
   setProject: (dir: string) => request<Status>('PUT', '/api/project', { dir }),
   /** Opens the OS folder dialog; `dir` is `null` if it was cancelled. Doesn't save the choice. */
+  /** Reads what setting up a folder needs (read-only). `complete` defaults to the checked-out branch. */
+  inspectProject: (dir: string, complete?: string) =>
+    request<ProjectInspection>('GET', `/api/project/inspect?${new URLSearchParams({ dir, ...(complete ? { complete } : {}) })}`),
   pickFolder: () => request<{ dir: string | null }>('POST', '/api/project/pick'),
 }

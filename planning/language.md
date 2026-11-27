@@ -2,6 +2,19 @@
 
 Draft, 2026-11-10. This is how B-aide stores a design as a tree of markdown files. Once B-aide exists it will have its own place for plans; until then, they live in `planning/`.
 
+## Scope: programming first, room for more
+
+Decided 2026-11-27. **B-aide is built for programming projects first**: an MVP for its author's own use. Build sessions write code, review commands run the project's tools (`tsc`, tests, lint), and worktrees get a setup command, env files and a port.
+
+**The design stays open to projects that aren't code**, such as scoping a band's tour town by town, with a node per town and Dialogues on how to investigate each one. Most of the design already carries over:
+
+- **Carries over unchanged:** the endeavor tree, Dialogues and Answers, scoping into tasks, rules as the project's own instructions and checks, and git as the record underneath. Git keeps the files well formed and the history whole whatever the files hold, and the user only meets it where they choose to (see [Git](#git)).
+- **Programming-shaped, to adjust later:** the build session's tools (Bash), the setup command, `$PORT` and env files, review commands' examples, the scaffolded `feature` publish rule (a `git push`), and wording that says "code". A project of documents would have a build session that researches and writes, review that's mostly agent rules or simple document checks, and a publish rule that exports files instead of pushing.
+
+**So when designing anything new:** keep what's specific to programming in rules, defaults and wording, not in the mechanism. If a step would only make sense for code, say so where it's decided.
+
+**A fixed chain now, maybe a user-defined one later** (noted 2026-11-27). The first release has one fixed chain of steps: Dialogue, scoping, build, review, publish. Someday the chain itself may be the user's: they define a step, give it a prompt, and wire its outcomes (run; on an issue, report to step X; on success, hand off to step Y). That's far from designed. It's here so that choices which look odd for a fixed chain make sense: each step should keep its own rule type, its own inputs and outputs, and its failure route as something it states, rather than reaching into another step. The git between steps already reduces to a few moves that any chain could reuse (see [Git](#git)); edit rules were removed partly because they ran inside another step instead of being one.
+
 ## Concepts
 
 There is one kind of node, the **Endeavor**: a title and an explanation. The first sentence of the explanation is its summary (keep it under ~25 words); it's copied into the parent wherever the endeavor is listed.
@@ -192,6 +205,10 @@ Full descriptions, checks and error wording for every tool are in `server/prompt
 
 A terminal command can sit on the same API for people to use; agents use the MCP tools.
 
+## Links to files
+
+Decided 2026-11-27. When an agent mentions a file, it links it: a markdown link whose target is the file's absolute path in the worktree it's working in, with the line where one matters. Agents know their worktree (the first message names it), so the link always points at the copy the agent meant, not your folder's older one. B-aide's UI opens it the way the OS opens any file link, in whatever opens that file for you. No setting. Opening a worktree file means you may edit it there, which is safe: [hand edits](#four-git-moves) are recorded before the next move.
+
 ## Git
 
 ```
@@ -223,21 +240,61 @@ complete                          ← you sign off on merges into this branch
   | `B-aide-Override: <rule> (<reason>)` | A task's commit, when you granted an override | The overridden rule and your reason |
   | `B-aide-Prompted-By: <task-id>` | A rule change's commit, when a task prompted it | The escalated or reviewed task |
   | `B-aide-Endeavor: <root id>` | A sign-off merge | The root endeavor signed off |
-- **Worktree setup:** <a id="worktree-setup"></a>every worktree B-aide creates (endeavor, task, the sign-off worktree, and the publish worktree) gets the project's dependencies installed, so edit rules can use the project's tools after each edit. The project sets a **setup command** when the repo is set up; B-aide suggests one from the lockfile (see [Setting up a repo](#setting-up-a-repo)). With pnpm, packages are hard-linked from its global store, so an unchanged lockfile installs in seconds and uses little disk. When a task edits the manifest or lockfile, B-aide re-runs setup in that worktree before the next edit check. **Env files** (decided 2026-11-19): every worktree also gets a copy of every env file git ignores in the project folder, the files `git ls-files --others --ignored --exclude-standard` lists whose name starts with `.env` (skipping `node_modules`), so `.env.local` and a monorepo's `apps/web/.env` come along; tracked ones arrive through git. They're re-copied into every worktree when they change. The root `.env` is still what agent sessions' `${VAR}` values come from. `$PORT` is set in the process's environment, and dotenv-style loaders don't override a variable already set, so a hard-coded `PORT` in `.env` doesn't defeat per-worktree ports.
+  | `B-aide-Hand-Edit` | A commit code made of your own edits in a folder | Nothing: it marks the commit as yours, made by hand |
+- **Worktree setup:** <a id="worktree-setup"></a>every worktree B-aide creates (endeavor, task, the sign-off worktree, and the publish worktree) gets the project's dependencies installed, so build sessions and review commands can use the project's tools. The project sets a **setup command** when the repo is set up; B-aide suggests one from the lockfile (see [Setting up a repo](#setting-up-a-repo)). With pnpm, packages are hard-linked from its global store, so an unchanged lockfile installs in seconds and uses little disk. When a task's change touches the manifest or lockfile, `submit` re-runs setup in that worktree before its checks. **Env files** (decided 2026-11-19): every worktree also gets a copy of every env file git ignores in the project folder, the files `git ls-files --others --ignored --exclude-standard` lists whose name starts with `.env` (skipping `node_modules`), so `.env.local` and a monorepo's `apps/web/.env` come along; tracked ones arrive through git. They're re-copied into every worktree when they change. The root `.env` is still what agent sessions' `${VAR}` values come from. `$PORT` is set in the process's environment, and dotenv-style loaders don't override a variable already set, so a hard-coded `PORT` in `.env` doesn't defeat per-worktree ports.
 - **Rule changes** (decided 2026-11-19) are one of two kinds of commit that reach `complete` without an endeavor sign-off (the other is what a publish step brings back from a remote, which may not touch `b-aide/rules/`; see [agents.md](agents.md#publish)): the [legislator](agents.md#legislator) works on a branch off `complete`, your Accept moves `complete` forward, and code cherry-picks the commit onto every endeavor branch, so every branch checks against the same rules. They reach the remote like anything else on `complete`, through a [publish](agents.md#publish) procedure.
 - **Rebase short-lived branches, merge long-lived ones.** A finished task rebases onto the endeavor branch's tip. The endeavor branch takes in `complete` by merging, never rebasing, so task branches built on it keep a valid base.
 
+### Four git moves
+
+Decided 2026-11-27. **B-aide's code does all of a project's git on its own branches, and every piece of it is one of four moves.** Steps never do git themselves (a build session may look with `git diff`); publish rules are the only git the project writes, and they act on remotes. So whatever a step is, the git around it is these four, which is what lets steps stay separate (see [Scope](#scope-programming-first-room-for-more)).
+
+| Move | What it does | Where it's used |
+|---|---|---|
+| **Fork** | A branch (or a detached HEAD) and a worktree off a tip, set up with the setup command, env files and a port | The endeavor branch off `complete`; a task or fix task off the endeavor tip; the legislator's branch off `complete`; the sign-off worktree; the publish worktree at the start commit; the legislator's scratch worktree |
+| **Record** | A commit, authored by you with code's trailers, in a worktree or without one (`git commit-tree`) | Writeups and the plan on the endeavor branch; a task's commit at `submit`; `Instantiate B-aide`; an edited setup command on `complete` |
+| **Integrate** | Moves a source's work onto a target, checked, then advances the target (below) | A task into the endeavor branch; an endeavor into `complete` (sign-off); a rule change into `complete` (Accept); a publish step's commits into `complete` |
+| **Propagate** | Copies one commit onto every endeavor branch with `git cherry-pick -x`, each copy an advance of that branch | Rule changes only: after Accept, and the `b-aide/rules/` part of a hand edit to `complete`. It keeps `b-aide/rules/` identical on every branch without merging `complete` in, which would bring every endeavor signed off since |
+
+**Integrate, the one path.** Every move of work from one branch to another goes through the same steps; what differs is a handful of settings.
+
+1. **Bring the target in.** The target's tip comes into the source: by rebasing a short-lived source, by merging into a long-lived one, or not at all when the source already starts from it.
+2. **Conflicts go to the source's owner**, left as markers in its worktree.
+3. **Check** the result in a worktree at that commit: the review commands that apply, and agent review rules where the setting says so.
+4. **Failures go to the source's owner.** When the source has no session to own it (an endeavor branch at sign-off), code starts one: a fix task.
+5. **Wait for you**, where the setting says so.
+6. **Advance** the target from the tip seen in step 1 to the new commit, as a fast-forward or a merge commit. If the target moved meanwhile, back to step 1; on that retry the commands run again but agent review isn't repeated, since what it judged hasn't changed.
+
+| Setting | Task → endeavor | Endeavor → `complete` (sign-off) | Rule change → `complete` (Accept) | Publish step → `complete` |
+|---|---|---|---|---|
+| Bring in | Rebase | Merge (`complete` into the endeavor) | Rebase | None: merged at the advance |
+| Owner | The build session | A fix task, started by code | The legislator | You: the step fails |
+| Check | Review commands its files select, then agent review rules | Every review command, in a clean sign-off worktree; no agent rules | `write_rule`'s checks on every changed rule | No change to `b-aide/rules/` |
+| Waits for you | No | Sign off | Accept | No |
+| Advance | Fast-forward | `--no-ff` merge commit | Fast-forward, then Propagate | Fast-forward, or a merge commit (`git merge-tree`) |
+| Target moved | Re-apply and re-check | Prepare again | Rebase (the legislator redoes a clash on the same rule) | The step fails; Retry runs it again |
+
+**Every advance is a compare-and-swap** (decided 2026-11-27, extending `complete`'s rule to every branch; **replaces the per-endeavor merge lock**). Code moves a branch only if it still points where code last saw it: with `git update-ref refs/heads/<branch> <new> <old>`, which git applies atomically, or, when the branch is checked out in a worktree (the endeavor branch in the endeavor worktree; `complete` in your folder), by fast-forwarding that worktree after checking its HEAD is still `<old>`. Uncommitted files there (a Dialogue between condensings, your own edits) stay, unless the move changes the same file, and then the move fails and is retried or reported. Git's own ref lock is the only lock, held for no longer than the move; two tasks passing review at once both try, one advances, and the other goes round step 1 again, which is the same work the merge lock made it wait to do.
+
+**Hand edits are recorded before every move** (decided 2026-11-27). You can edit any folder B-aide shows you: your project folder, and any worktree a link opens (see [Links to files](#links-to-files)). Before any move touches a worktree (forking from its branch, integrating into it, propagating onto it), one function runs `git status` there and records whatever B-aide didn't make as a commit authored by you, with a `B-aide-Hand-Edit` trailer; then the move goes ahead. B-aide's own unfinished files are left out, since code knows which it wrote (a dialogue file between condensings, children not yet finalized, a plan draft). There's no file watcher, so a file you're midway through isn't caught between moves. What follows:
+
+- **Nothing is lost on a merge.** A sign-off that changes a file you've edited in your folder used to fail with "commit or stash first"; now your edit is a commit on `complete`, the target has moved, and Integrate's usual path brings it in and prepares again.
+- **Hand edits are trusted until sign-off**, like your own commits on `complete`: every endeavor takes them in when it next prepares sign-off, and every review command runs on the result. A hand edit to `b-aide/rules/` is propagated, as before.
+- **In a task's worktree,** `submit` commits the whole worktree, so an edit you make mid-build goes into the task's commit; the session's next message says which files you changed.
+
 ### Setting up a repo
 
-Decided 2026-11-19. The `/setup` page has your Claude account, the project folder, **Complete branch** (a dropdown of local branches, defaulting to the folder's current one), **Setup command** (suggested, editable), the env files found, and the checks below. **Set up** saves the settings and makes the scaffolding commit.
+Decided 2026-11-19; the page reworked 2026-11-25. Adding a project is one flow, on the `/setup` page and in Settings > Projects alike ([settings.md](settings.md#projects)): the project folder, the checks below, **Complete branch** (a dropdown of local branches, defaulting to the folder's current one), **Setup command** (suggested, editable), and the env files found. **Set up** saves the settings and makes the scaffolding commit. `/setup` shows that flow, then your accounts, then Git (optional).
 
-- **Checks**, each shown on the page with what to do: the folder is a git repository with at least one commit (B-aide doesn't run `git init`: committing your existing files is your call); git is 2.38 or later; no branches named `b-aide/*` exist yet.
+- **Any folder: attach or start a repository** (decided 2026-11-27; was "the folder must be a git repository with at least one commit, and B-aide doesn't run `git init`"). If the folder is already a git repository, B-aide attaches to it as before. If it isn't, B-aide runs `git init` there (local only, no remote), names the branch `main`, and commits what the folder holds (respecting any `.gitignore`) as `Initial files`, authored by you, before scaffolding; an empty folder gets the scaffolding commit as its first. The page says which it will do before you press Set up. This keeps git underneath every project without asking anyone to know it: a project that never pushes still has its whole history, and its publish rule decides what leaves the folder (see [Scope](#scope-programming-first-room-for-more)).
+- **Git comes with the app if it's missing** (decided 2026-11-27). On first launch, if no git 2.38 or later is on `PATH`, B-aide downloads one into its own folder and uses that. It has to bring `sh` too, since every command runs under `sh -c` (see [rules.md](rules.md#command-contract)): on Windows that means Git for Windows' portable build, not MinGit, which leaves out the shell. The download is checked against its published checksum. A git on `PATH` always wins, so programmers keep their own.
+- **Checks**, each shown on the page with what to do: git is 2.38 or later (B-aide's own copy counts); a repository B-aide attaches to has at least one commit (committing an existing repo's uncommitted work is your call); no branches named `b-aide/*` exist yet.
 - **No import.** Existing code isn't described by nodes, and nothing tries to work out endeavors from it retroactively. Endeavors refer to existing code through Reuse and scoping's reading; CLAUDE.md, `.claude/skills/` and `.mcp.json` are picked up as decided.
 - **Scaffolding writes only what has content**, as one commit on `complete` titled `Instantiate B-aide`, made like a sign-off (no checkout needed): `b-aide/rules/publish/feature/SKILL.md` (the default rule; see [rules.md](rules.md#publish-rules)), `b-aide/settings.json` only if you edited the setup command (below), and a short `b-aide/README.md` saying what the folder is and that it changes through B-aide. No empty folders (git doesn't track them; `endeavors/` and the other rule types appear when first used). Anything already there is left alone, so re-running setup, or setting up a clone of a repo that already has it, writes nothing new.
 - **B-aide's settings live in B-aide's state, not the repo** (decided 2026-11-19): agent models, effort and turn limits, the coming-back thresholds and `escalateAfter` are one set for every project, in `~/.b-aide/config.json`, dialled in by you (see [agents.md](agents.md#measuring-and-tuning)). They describe how B-aide's agents behave and what your account pays, not the project. The split budget is a program constant (see [Splitting](#splitting)).
 - **The one project setting is an edited setup command**, in `b-aide/settings.json`. Code works the command out from the lockfiles every time (table below), so the file exists only when you've changed it (adding a step that creates a database per worktree, say): that's about the project, and a collaborator's worktrees need it too. A file in the repo has a copy on every branch, so **code reads it only from `complete`** (`git show <complete>:b-aide/settings.json`), never from a worktree, and **writes it only as a commit on `complete`** when you change the command in the UI, made like `Instantiate B-aide`. Endeavor branches never change it (`submit` refuses changes under `b-aide/`, and the legislator touches only rules), so their copies merge cleanly whenever they take in `complete`. It's versioned and travels with a clone. Per project but outside the repo, in `~/.b-aide/config.json`, because they're about this machine: the project folder, and which branch is `complete` (code needs it to find the file).
-- **When a folder has `complete` checked out** (likely: your own folder on `main` or `dev`), code moves `complete` by fast-forwarding that folder (`git merge --ff-only <new>`, after checking its HEAD is still the old tip) instead of `update-ref`, which would move the branch under your files and leave `git status` showing the reverse of the new commits. Every move of `complete` builds on its tip, so it's always a fast-forward. Your uncommitted changes stay; if they touch a file the move changes, git refuses and the move fails: *"Your uncommitted changes in D:\shop touch server/routes.ts, which this sign-off changes. Commit or stash them, then sign off again."*
-- **Your own commits on `complete`** are allowed: they're outside B-aide's checks, and every endeavor takes them in the next time it prepares sign-off, where its checks run on the combination. **A hand edit to `b-aide/rules/`** would break the rules-identical invariant, so when code finds `complete` moved by a commit it didn't make, it applies just the `b-aide/rules/` part onto every endeavor branch, each under its merge lock, as Accept does. Rules are yours to decide, so a hand edit counts as yours.
+- **When a folder has `complete` checked out** (likely: your own folder on `main` or `dev`), code moves `complete` by fast-forwarding that folder (`git merge --ff-only <new>`, after checking its HEAD is still the old tip) instead of `update-ref`, which would move the branch under your files and leave `git status` showing the reverse of the new commits. Every move of `complete` builds on its tip, so it's always a fast-forward. Your uncommitted changes are recorded as a commit first (see [hand edits](#four-git-moves)), so they're never in the way and never lost (decided 2026-11-27; was a failed move asking you to commit or stash).
+- **Your own commits on `complete`** are allowed: they're outside B-aide's checks, and every endeavor takes them in the next time it prepares sign-off, where its checks run on the combination. **A hand edit to `b-aide/rules/`** would break the rules-identical invariant, so when code finds `complete` moved by a commit it didn't make, it propagates just the `b-aide/rules/` part onto every endeavor branch, as Accept does. Rules are yours to decide, so a hand edit counts as yours.
 - **The setup command** is suggested from one table, which also says which edited files re-run setup in a worktree:
 
   | Lockfile | Suggested command | Re-run when edited |
@@ -261,16 +318,15 @@ Decided 2026-11-19 (replaces the test station; full design in [agents.md](agents
 2. The mechanical [rules](#rules) run in the worktree, at that commit, while the build session waits. Tasks are checked in parallel, each in its own worktree.
 3. If any agent review rules are selected, a fresh review session reviews the change in the same worktree.
 4. A rule fails → back to the build session in its worktree with the failure, then repeat from step 1. If the loop doesn't converge, it escalates to a Dialogue attached to the task, between you and the build session (see [rules.md](rules.md#when-review-fails)).
-5. Every rule passes → the task merges under the endeavor's **merge lock**: if the endeavor branch hasn't moved since step 1, it fast-forwards to the commit; if it has, code re-applies the task onto the new tip and re-runs the mechanical rules first. There's no per-task human review; your sign-off happens once, on the root's merge into `complete`.
+5. Every rule passes → the task [integrates](#four-git-moves) into the endeavor branch: if the branch hasn't moved since step 1, it fast-forwards to the commit; if it has, code re-applies the task onto the new tip and re-runs the mechanical rules first. There's no per-task human review; your sign-off happens once, on the root's merge into `complete`.
 
 ### Rules
 
-Review runs the project's **edit and review rules** (in `b-aide/rules/edit/` and `b-aide/rules/review/`). All selected rules must pass to merge. The full design, including the other three rule types, is in [rules.md](rules.md); in short:
+Review runs the project's **review rules** (in `b-aide/rules/review/`). All selected rules must pass to merge. The full design, including the other four rule types, is in [rules.md](rules.md); in short:
 
 1. Code selects rules by the files the change touched; no model decides which run.
-2. **Edit rules** run first. The build session already ran them after each edit; `submit` runs them again, because the build step is never trusted.
-3. **Review commands** run next, because they're cheap: `tsc`, lint, tests, or the project's own scripts. `submit` runs these two steps while the build session waits, and returns their failures to it directly.
-4. **Agent review rules** run last: a fresh **review session** carries them out and must return a verdict for each rule by name.
+2. **Review commands** run first, because they're cheap: `tsc`, lint, tests, or the project's own scripts. `submit` runs them while the build session waits, and returns their failures to it directly.
+3. **Agent review rules** run last: a fresh **review session** carries them out and must return a verdict for each rule by name.
 
 On failure:
 - A mechanical rule sends the command output back to the build session.
@@ -312,4 +368,5 @@ Sessions never write `Depends on:` lines themselves: they pass the IDs as a `dep
 
 ## Open
 
+- **Repository size** (noted 2026-11-27). Git keeps every version of every file ever committed, compressed; deleting a file later doesn't shrink the repository. Text costs little, since git stores similar versions as deltas, but each version of a large binary (audio, video, PDFs) adds about its full size. Before projects with media: a default `.gitignore` or Git LFS. History isn't cleared to save space: it's B-aide's working record (the stale check reads `B-aide-Node:` trailers, `history` reads pre-writeup commits, endeavor branches in flight build on `complete`). Whether an export carries history is each publish rule's choice.
 - **Operational output.** Design conversation lives in the files, but sessions still produce operational output: permission prompts, errors, "blocked on X", progress while carrying out a Solution. These need a home in B-aide's UI (permission prompts need a real control, not a reply in a file). Decide when we build the UI.

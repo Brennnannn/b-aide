@@ -22,6 +22,31 @@ export type Status = {
 
 export type ProjectRef = { dir: string; name: string }
 
+/** One of the checks a folder must pass before it can be set up (planning/language.md, Setting up a repo). */
+export type ProjectCheck = {
+  id: 'repo' | 'git-version' | 'no-b-aide-branches'
+  label: string
+  ok: boolean
+  /** What to do when it fails. */
+  fix: string
+}
+
+/** What B-aide reads from a project folder to set it up. All of it read-only. */
+export type ProjectInspection = {
+  dir: string
+  /** Local branches, and the one checked out (`null` when detached or there's no commit). */
+  branches: string[]
+  currentBranch: string | null
+  /** The lockfiles found (repo-relative) and the setup command they suggest; `''` when there are none. */
+  lockfiles: string[]
+  suggestedSetupCommand: string
+  /** Env files git ignores, copied into every worktree. Repo-relative. */
+  envFiles: string[]
+  checks: ProjectCheck[]
+  /** `b-aide/` already exists on the complete branch, so Set up has nothing to write. */
+  setUp: boolean
+}
+
 /**
  * The three ways root endeavors are grouped in the sidebar. `planned` and `working` are the
  * root's stored lifecycle; `complete` means it has been signed off into the complete branch.

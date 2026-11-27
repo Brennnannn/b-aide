@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { Keyboard, RotateCcw } from 'lucide-react'
 import { KEYBINDS, keysFromEvent, type KeybindDefinition } from '../settings-model'
 import { Hint, useSettingsForm } from './shared'
+import type { SettingsSection } from '../settings-section'
 
 export function KeybindsSection() {
   return (
@@ -89,3 +90,5 @@ function Keys({ keys }: { keys: string }) {
     </span>
   )
 }
+
+export const keybindsSection: SettingsSection = { id: 'keybinds', label: 'Keybinds', icon: Keyboard, Component: KeybindsSection }

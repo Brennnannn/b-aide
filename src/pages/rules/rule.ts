@@ -58,9 +58,9 @@ export const STEP_TYPE_OPTIONS: Record<RuleStepType, SelectOption> = {
 
 export const emptyStep = (): RuleStep => ({ type: 'run', text: '' })
 
-/** Edit and Publish rules are steps code runs, so they start mechanical; the rest start agentic. */
+/** Publish rules are steps code runs, so they start mechanical; the rest start agentic. */
 export function defaultKind(type: RuleTab): RuleKind {
-  return type === 'edit' || type === 'publish' ? 'mechanical' : 'agentic'
+  return type === 'publish' ? 'mechanical' : 'agentic'
 }
 
 /** A blank rule of `type`, in `project` (a folder) or global (`null`). */

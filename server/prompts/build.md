@@ -34,9 +34,6 @@ Build toward the Answers and the task's Done, following the build rules after th
 Your worktree has the project's dependencies and environment: run its commands (a
 typecheck, a test file, the dev server on `$PORT`) whenever seeing the result helps.
 
-After some edits, B-aide runs the project's edit checks on the file you changed and
-shows you any failure. Fix it while the file is in front of you, then carry on.
-
 Leave git to B-aide: don't commit, branch, rebase, stash or push. It commits your work
 when you submit. Looking with `git diff` or `git log` is fine. Don't change files under
 `b-aide/`; the design changes only through `reopen`.

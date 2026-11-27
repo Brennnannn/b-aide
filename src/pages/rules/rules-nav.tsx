@@ -1,4 +1,4 @@
-import { FileCheck, Globe, Layers, Plus, Folder } from 'lucide-react'
+import { Globe, Layers, Plus, Folder } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useMatch, useNavigate } from 'react-router-dom'
 import { Button, navLink } from '@ui'
@@ -7,7 +7,7 @@ import { InnerNav } from '../../components/nav/inner-nav'
 import { STAGE_STYLES } from '../../components/status-pill'
 import type { RuleScope } from './rule'
 
-export type RuleTab = 'shared' | 'dialogue' | 'scope' | 'build' | 'edit' | 'review' | 'publish'
+export type RuleTab = 'shared' | 'dialogue' | 'scope' | 'build' | 'review' | 'publish'
 
 /** A tab named after a stage, with that stage's label and icon from `STAGE_STYLES`. */
 function stageTab(tab: RuleTab, stage: EndeavorStage) {
@@ -17,14 +17,13 @@ function stageTab(tab: RuleTab, stage: EndeavorStage) {
 
 /**
  * The rule types, in order: rules shared across steps, then one per step. Stage tabs reuse the
- * stage's icon; Shared and Edit aren't stages (Edit rules run inside a build), so they have their own.
+ * stage's icon; Shared isn't a stage, so it has its own.
  */
 export const ruleTabs: { tab: RuleTab; label: string; icon: ReactNode }[] = [
   { tab: 'shared', label: 'Shared', icon: <Layers /> },
   stageTab('dialogue', 'dialogue'),
   stageTab('scope', 'scoping'),
   stageTab('build', 'building'),
-  { tab: 'edit', label: 'Edit', icon: <FileCheck /> },
   stageTab('review', 'reviewing'),
   stageTab('publish', 'publishing'),
 ]

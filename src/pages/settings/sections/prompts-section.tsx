@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, RotateCcw, TriangleAlert } from 'lucide-react'
+import { ChevronDown, ChevronRight, FileText, RotateCcw, TriangleAlert } from 'lucide-react'
 import { Button } from '@ui'
 import { useSettingsForm } from './shared'
+import type { SettingsSection } from '../settings-section'
 
 /** The base prompts B-aide ships, by name (`build`, `build.first-message`, ...), read at build time. */
 const DEFAULT_PROMPTS: Record<string, string> = Object.fromEntries(
@@ -82,3 +83,5 @@ function PromptRow({ name }: { name: string }) {
     </li>
   )
 }
+
+export const promptsSection: SettingsSection = { id: 'prompts', label: 'Agent prompts', icon: FileText, Component: PromptsSection }

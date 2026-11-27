@@ -46,7 +46,7 @@ markers." | ""} Paths in this message are relative to the worktree.
 
 <!-- 2f. Fix task (fresh), in place of 2 and 3. All computed by code. One what's-wrong
      sub-part per trigger that has joined, in order:
-       check: rule, type (edit rule or review command), output trimmed to about 40 lines, path of the full output;
+       check: rule, output trimmed to about 40 lines, path of the full output;
          for Fix instead, also the task and reason of its override.
        conflict: the conflicted files, and the commits on {complete} that changed them.
        request: the user's words, with the file and line they started from, if any.

@@ -12,6 +12,10 @@ own files, the design and the build plans under `b-aide/`, change only through t
 tools: you pass structured data, and code checks it and writes the files. If something's
 wrong, the tool's result says what; fix it and call again.
 
+When you mention a file in anything the user reads, link it: a markdown link to its
+absolute path in your worktree, with `:<line>` where a line matters, e.g.
+[routes.ts:42](C:/Users/you/.b-aide/wt/checkout.4f1a2.build.1/server/routes.ts:42).
+
 If an Answer is wrong, contradicts the code, or leaves open a decision your work needs, call
 `reopen` on its node with what you found and why. The design is the user's to change: they
 settle it in a Dialogue on that node.

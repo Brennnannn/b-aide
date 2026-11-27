@@ -4,42 +4,64 @@ Draft, 2026-11-23. The UI still to design before the dummy data comes out and th
 
 **Order:** 1 to 5 first, because they shape the endeavor state types the logic will produce. The rest can be filled in while the logic is built.
 
-## 0. Review the notification design
+## 0. Notifications
 
-Built 2026-11-23, still needs your review. It's in `src/components/notifications/notifications.tsx`, with the card as `Endeavor mode="notification"`. To try it: Settings > Notifications > **Send test notifications** (temporary).
+Built 2026-11-23, reviewed and revised 2026-11-25. It's in `src/components/notifications/notifications.tsx`, with the card as `Endeavor mode="notification"`. Sample data (temporary, `src/lib/sample-notifications.ts`): the history starts with six entries from 3 minutes to a day old, and three cards arrive a moment after the app opens. Settings > Notifications > **Send test notifications** sends five more.
 
-- **One cause:** a node moving to awaiting action. There's no history. A card is gone once it's dismissed, clicked through, or its 20 seconds run out.
-- **The card** is the endeavor card with no progress border and an X where the status pill goes. It keeps the stage-coloured gradient. Clicking anywhere else opens the node.
-- **The tray** sits bottom right. Newest is in front, and up to three show as a stack, each one behind peeking out 12px and 5% smaller. Hovering spreads them into a column.
-- **Calls to check:**
-  - Hovering the tray, or the window being hidden, pauses every card's 20 seconds, so you don't come back to an empty tray.
-  - A Windows notification shows only when B-aide isn't the focused window; otherwise the in-app card already covers it. Clicking it focuses B-aide and opens the node. Not yet tried in the Electron build.
-  - A node notified again replaces its card rather than stacking a second one.
-  - `dismiss(id)` exists so the logic can take a card away once the node stops awaiting (you acted on it elsewhere).
-- **When the logic lands:** fire `notify` when a node's progress moves to awaiting action, call `dismiss` when it leaves, and remove the test button.
+- **One cause:** a node moving to awaiting action. A card leaves the tray once it's dismissed, clicked through, or its 20 seconds run out.
+- **The card** is the endeavor card with a 1px trim border in place of the progress border, and an X where the status pill goes. It keeps the stage-coloured gradient, with the stage's icon beside the title and a muted breadcrumb above it (project › root › … › parent, cut from the left when long). Clicking anywhere else opens the node.
+- **The tray** sits bottom right. Newest is in front, and three show as a stack, each one behind peeking out 12px and 5% smaller. Any more wait hidden, and a card's 20 seconds only start once it's among the three, so every card gets a visible moment. Hovering spreads every card into a column, with **Clear all** and **View history** under it.
+- **History:** every notification this run of the app, newest first, with how long ago. In memory only, so it's empty after a restart. It takes over the side pane (see Pane layout below) in place of the node's children, under a header with **Clear history** and an X that brings the children back. Clicking an entry opens that node and the history stays open. On a page with no side pane (the project list, Settings, Rules), the page gives way to an empty `main-side` layout with the history in its side pane; closing the history leaves both panes empty until you go somewhere else. So there's only one history view. Escape closes it, and the tray hides while it's open.
+- **Calls made:**
+  - Hovering the tray, the window being hidden, or the history being open pauses every card's 20 seconds.
+  - If the node is already open and B-aide is focused, there's no card and no Windows notification; the sound still plays, and it still goes into the history.
+  - A Windows notification shows only when B-aide isn't the focused window. Its body is the breadcrumb, then the summary. Clicking it focuses B-aide and opens the node. Not yet tried in the Electron build.
+  - A node notified again replaces its card rather than stacking a second one. The history keeps both.
+  - `dismiss(id)` takes a card out of the tray once the node stops awaiting (you acted on it elsewhere). It stays in the history.
+- **Open:**
+  - History is only reachable from the hovered tray, so once every card has gone there's no way in. A second entry point (e.g. a bell in the title bar) comes later.
+  - Should a history entry show that its node has since been handled?
+- **When the logic lands:** fire `notify` when a node's progress moves to awaiting action, with its breadcrumb, call `dismiss` when it leaves, and remove the sample data and the test button.
+
+## Pane layout
+
+`src/components/pane-layout/pane-layout.tsx`, which replaces `WorkPane`. `PaneLayout` takes `left` and `right` and a mode:
+
+- **`main-side`:** two thirds and one third, e.g. a node and its children. Anything can take over the side pane with `useSidePane().show({ id, title, actions, content })`; it shows under a header with its title, its actions and an X that hands the pane back to `right`. The notification history is the first such takeover.
+- **`two-pane`:** halves, for the coming editor / artifact viewer (PDFs, browser, docs, images) beside a node. A takeover doesn't replace a two-pane's right pane. With no `main-side` on screen, the page gives way to an empty one (`PageOrStandalone` in the app shell) until you navigate.
+
+Both stack below `lg`.
 
 ## 1. Setup, reworked
 
-Make it a minimal subset of Settings, in this order:
+Built 2026-11-25, needs your review. Setup is a column of three Settings sections: **1. Projects**, **2. Accounts**, **3. Git** (optional). Continue opens Endeavors once a project is set up and an account is connected.
 
-1. **Add at least one project.**
-2. **Connect an account.**
-3. **Connect git** (optional).
+- **Section shape** (`src/pages/settings/settings-section.tsx`): each section file exports a `SettingsSection` (id, label, icon, description, an optional setup description and optional flag, and its component). `SETTINGS_SECTIONS` and `SETUP_SECTIONS` in `settings-sections.tsx` are the two lists. `sectionNavItems` turns a list into `InnerNav` items and `SettingsSections` renders it, so the nav and the page can't drift. Every component gets `surface: 'settings' | 'setup'` and decides what of itself to show on Setup. `SettingsForm` (the form and auto-save) is shared too, so Setup edits the same settings.
+- **One add-a-project flow** (`sections/projects-section.tsx`), on both surfaces: folder, then the three checks (all passing collapses to one line; a failure says what to do, with **Check again**). Once they pass, it shows **Complete branch** (local branches, defaulting to the checked-out one), **Setup command** (blank uses the suggestion; it says which lockfile suggested it, and **Use the suggested command** after an edit), the env files found, and **Set up** with the files it will commit. Settings adds Display name and Ignored paths. "Default branch" is gone, replaced by Complete branch. Older saves are migrated.
+- **Real, read-only data:** `GET /api/project/inspect` (`server/project-inspect.ts`) runs git for branches, lockfiles, ignored `.env*` files, the checks, and whether `b-aide/README.md` is already on the complete branch.
+- **Set up is a sample:** it registers the folder with B-aide (`PUT /api/project`) but doesn't write the `Instantiate B-aide` commit yet. It remembers what it "set up" until the app reloads.
 
-**To reconcile first:** [language.md](language.md#setting-up-a-repo) puts more on `/setup` than a folder: the **Complete branch**, the **Setup command** (suggested from lockfiles), the env files found, and the repo checks (a git repo with at least one commit, git ≥ 2.38, no `b-aide/*` branches). Its **Set up** button also makes the `Instantiate B-aide` commit. Settings > Projects has none of this (path, display name, default branch, ignored paths). Make "add a project" one shared flow, with checks and scaffolding, used by both Setup step 1 and Settings > Projects. Then update both docs.
+**Open:**
+- **How an edited setup command saves.** Every other field saves as you type, but this one becomes a commit of `b-aide/settings.json` on the complete branch once the project is set up. For now it saves like the rest, and only to B-aide's settings.
+- Accounts on Setup is the whole section (the Connect pane and the list). It could be just the Connect pane.
 
 ## 2. Sign-off page
 
-[agents.md](agents.md#publish-the-sign-off-page). Top to bottom:
+Built 2026-11-25, needs your review. [agents.md](agents.md#publish-the-sign-off-page). It's the body of the root endeavor's full card (`src/components/endeavor/sign-off.tsx`), so it works like every other stage: **Sign off** is the card's action (left out while it's unavailable), and the message box is **Request fix**, since that's you describing what's wrong in your own words. To try it: open the root (Checkout) and pick a **Sign-off** situation from the sample picker: ready, ship later, preparing, overridden failure, fix task running. Sample data is in `src/pages/endeavors/sample-sign-off.ts`.
 
-1. What pressing does: title, summary, publish kind and its steps, the "also ships" warning, and why Sign off is unavailable when it is ("Preparing: running checks (3 of 7)").
-2. Checks, collapsed to one line when all passed. Overridden failures show the reason and output.
-3. What was built: the design tree, each node linking to its Answer; `b-aide/` changes listed apart from code.
-4. Tasks: subject, files, diff; flagged for edits outside a task's files and for escalations.
-5. The whole change: the full diff against `complete`.
-6. What came in from `complete`.
+Top to bottom:
 
-Controls: **Sign off**, **Fix instead** (on an overridden failure), **Request fix**.
+1. **What pressing does:** the root's summary, why Sign off is unavailable when it is (one line with a spinner), then the procedure as one numbered list (revised 2026-11-26): **Merge into complete** first, marked as B-aide's, then the kind's steps (`run` steps as commands, `confirm` steps as "Waits for you: …"). For **Ship later** the list is just the merge, with a note that it waits under Publish. **Also ships** in amber.
+2. **Checks:** all passing is one line. Otherwise there's a row per rule with its status and time; a failure names the fix task it became, and an overridden one shows where it was granted, the reason, its output and **Fix instead**.
+3. **What was built** (collapsed): the design tree indented, each node linking to its page (and so its Answer and its Dialogue), then the `b-aide/` changes.
+4. **Tasks** (collapsed, with a warning icon when any row is flagged): one row per commit with its subject, ID and +/−, flags for edits outside its files and escalations (with the outcome and a link to its Dialogue), and its files and diff collapsed. Fix tasks show a wrench.
+5. **The whole change** (collapsed): one row per file with +/−, each opening its diff.
+6. **What came in from complete** (collapsed): sign-offs and rule changes with their commits.
+
+**Open:**
+- **Request fix from a diff line** (agents.md: it attaches that file and line) isn't built. It could be a button on each diff line that attaches `file:line` to the message box.
+- The status pill reads as the node state (Built) or the running stage. Should sign-off have a label of its own, like "Ready to sign off"?
+- Which sections start open. Now only 1 and 2.
 
 ## 3. Rule-change page
 
@@ -56,6 +78,10 @@ The legislator's page ([agents.md](agents.md#legislator)): the rule folder's dif
 
 The procedure's step list with progress. A running `run` step shows elapsed time and **Stop**. A failed step shows its last ~40 lines, a link to the full output, and **Retry step** / **Skip step** / **Abort**. Only the `confirm` step (**Continue**) has a sample now.
 
+## 5b. The project's Publish control
+
+Decided 2026-11-26 ([agents.md](agents.md#publish)): publish acts on `complete`, so besides running after Sign off it can be started from the project. Needs a home (the project page, beside its endeavors) and a page: what's signed off and not yet shipped (Ship later, aborted, and rule changes), the procedures open now with their step progress (shares item 5's step list), and a rule picker with **Publish**, listing that rule's steps before you press.
+
 ## 6. Build plan detail
 
 The plan's **Approach**, then each task with its nodes, files and `after` order, and the Versions block with your feedback rounds and the session's response. The sample only lists task titles.
@@ -66,11 +92,15 @@ A suggestion from a review session with **Accept** (starts the legislator) and *
 
 ## 8. Creating a root endeavor
 
-No "new endeavor" flow exists yet. It's where the **Publish kind** is picked (one of the project's publish rules), editable on the root until sign-off.
+No "new endeavor" flow exists yet. It's where the **Publish kind** is picked (one of the project's publish rules, or **Ship later**), editable on the root until sign-off.
 
 ## 9. Usage view and endeavor stats
 
 [agents.md](agents.md#measuring-and-tuning). One row per agent, each setting beside its evidence (turns against the limit, cost, coming-back paths, cache hits), with flagged settings and editing in place. Each endeavor gets cost by agent and by task. Settings > Limits only has placeholder figures.
+
+## 10. Terminal panel
+
+Follow-up, noted 2026-11-27; to design. A VS Code-style terminal that pulls up inside B-aide, opened in a worktree (the endeavor's from the sign-off page, a task's from its card), so you can run the app or anything else before signing off. It replaces the "Try it" button idea (a project start command); see agents.md, the sign-off page's "Not yet".
 
 ## Docs and code that disagree
 

@@ -5,6 +5,7 @@ import type { Status } from '../shared/api-types'
 import { authStatus, cliVersion, findClaudeCli, logout, startLogin } from './claude-cli'
 import { hasEnvFile, isDirectory, readConfig, setProjectDir } from './config'
 import { pickFolder } from './pick-folder'
+import { inspectProject } from './project-inspect'
 
 function send(res: ServerResponse, status: number, body: unknown) {
   res.statusCode = status
@@ -63,6 +64,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       if (!dir || !isDirectory(dir)) return send(res, 400, { error: 'Folder not found' })
       setProjectDir(dir)
       return send(res, 200, await status())
+    }
+
+    case 'GET /api/project/inspect': {
+      const dir = url.searchParams.get('dir')
+      if (!dir || !isDirectory(dir)) return send(res, 400, { error: 'Folder not found' })
+      return send(res, 200, await inspectProject(dir, url.searchParams.get('complete') ?? undefined))
     }
 
     case 'POST /api/project/pick':

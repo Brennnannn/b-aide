@@ -1,13 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { formatDistanceToNowStrict } from 'date-fns'
 import type { EndeavorActivity } from '../../../shared/api-types'
 import { useSettings } from '../../lib/settings-context'
 import { playNotificationSound } from '../../lib/notification-sound'
 import { Endeavor } from '../endeavor/endeavor'
+import { useSidePane } from '../pane-layout/pane-layout'
 
 /**
- * A node that has moved to awaiting your action. That's the only reason B-aide notifies:
- * there's no history, only the ones still showing, and a dismissed one is gone.
+ * A node that has moved to awaiting your action. That's the only reason B-aide notifies.
+ * Each one shows as a card in the tray until it's dismissed, clicked through, or its 20 seconds
+ * run out, and goes into the history (kept in memory for this run of the app only).
  */
 export type EndeavorNotification = {
   /** The node's ID. Notifying for a node already showing replaces its card. */
@@ -16,6 +19,8 @@ export type EndeavorNotification = {
   activity: EndeavorActivity
   /** What it's waiting for, in one sentence ("Claude replied. Your turn in the Dialogue."). */
   summary: string
+  /** Where it lives, outermost first: the project, then each ancestor's title down to its parent. */
+  breadcrumb: string[]
   /** Where clicking it goes: the node. */
   link: string
 }
@@ -23,8 +28,10 @@ export type EndeavorNotification = {
 type NotificationsContextValue = {
   /** Shows a notification, as Settings > Notifications says (in-app, Windows, sound). */
   notify: (notification: EndeavorNotification) => void
-  /** Takes a node's notification away, e.g. once you've acted on the node elsewhere. */
+  /** Takes a node's card out of the tray, e.g. once you've acted on the node elsewhere. It stays in the history. */
   dismiss: (id: string) => void
+  /** TEMPORARY: puts past notifications straight into the history, for the sample data. */
+  seedHistory: (entries: { notification: EndeavorNotification; at: number }[]) => void
 }
 
 const NotificationsContext = createContext<NotificationsContextValue | null>(null)
@@ -35,16 +42,20 @@ export function useNotifications() {
   return ctx
 }
 
-/** How long a card stays, while you're not hovering the tray and the window is visible. */
+/** How long a card stays once it's among the visible three, while you're not hovering the tray and the window is visible. */
 const LIFETIME_MS = 20_000
 /** How long a card takes to leave before it's removed. */
 const LEAVE_MS = 250
 /** Collapsed: how far each card behind the front one peeks out above it. */
 const PEEK_PX = 12
-/** Expanded (hovered): the gap between cards. */
+/** Expanded (hovered): the gap between cards, and between the last card and the buttons. */
 const GAP_PX = 8
-/** Collapsed: how many cards show in the stack; the rest wait, hidden, behind them. */
+/** Expanded: the height of the Clear all / View history row under the cards. */
+const FOOTER_PX = 28
+/** Collapsed: how many cards show in the stack. The rest wait, hidden, with their 20 seconds not yet started. */
 const VISIBLE = 3
+/** The history keeps this many, newest first. */
+const HISTORY_MAX = 100
 
 type Toast = EndeavorNotification & {
   /** Unique per card, so a replaced node's new card animates in afresh. */
@@ -52,39 +63,79 @@ type Toast = EndeavorNotification & {
   phase: 'entering' | 'shown' | 'leaving'
 }
 
+type HistoryEntry = EndeavorNotification & { key: number; at: number }
+
 let nextKey = 0
 
+type TrayState = {
+  toasts: Toast[]
+  history: HistoryEntry[]
+  markShown: (key: number) => void
+  clearAll: () => void
+  clearHistory: () => void
+}
+
+const TrayContext = createContext<TrayState | null>(null)
+
+function useTray() {
+  const ctx = useContext(TrayContext)
+  if (!ctx) throw new Error('The notification tray must be used inside NotificationsProvider')
+  return ctx
+}
+
 /**
- * Holds the current notifications and renders the tray. Inside the router, so a notification
- * (in-app or Windows) can open its node.
+ * Holds the current notifications and the history. Inside the router, so a notification
+ * (in-app or Windows) can open its node. `NotificationTray` renders the cards.
  */
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { settings } = useSettings()
   const navigate = useNavigate()
+  const location = useLocation()
   const [toasts, setToasts] = useState<Toast[]>([])
+  const [history, setHistory] = useState<HistoryEntry[]>([])
 
   const dismiss = useCallback((id: string) => {
     setToasts((all) => all.map((t) => (t.id === id && t.phase !== 'leaving' ? { ...t, phase: 'leaving' } : t)))
     setTimeout(() => setToasts((all) => all.filter((t) => !(t.id === id && t.phase === 'leaving'))), LEAVE_MS)
   }, [])
 
-  // Settings and navigate change identity; keep `notify` stable for callers' effects
-  const latest = useRef({ settings, navigate, dismiss })
-  latest.current = { settings, navigate, dismiss }
+  const clearAll = useCallback(() => {
+    setToasts((all) => all.map((t) => ({ ...t, phase: 'leaving' })))
+    setTimeout(() => setToasts((all) => all.filter((t) => t.phase !== 'leaving')), LEAVE_MS)
+  }, [])
+
+  const markShown = useCallback((key: number) => setToasts((all) => all.map((t) => (t.key === key && t.phase === 'entering' ? { ...t, phase: 'shown' } : t))), [])
+  const clearHistory = useCallback(() => setHistory([]), [])
+
+  const seedHistory = useCallback((entries: { notification: EndeavorNotification; at: number }[]) => {
+    const seeded = entries.map(({ notification, at }) => ({ ...notification, key: nextKey++, at }))
+    setHistory((all) => [...all, ...seeded].sort((x, y) => y.at - x.at).slice(0, HISTORY_MAX))
+  }, [])
+
+  // Settings, navigate and location change identity; keep `notify` stable for callers' effects
+  const latest = useRef({ settings, navigate, dismiss, pathname: location.pathname })
+  latest.current = { settings, navigate, dismiss, pathname: location.pathname }
 
   const notify = useCallback((notification: EndeavorNotification) => {
-    const { settings, navigate, dismiss } = latest.current
+    const { settings, navigate, dismiss, pathname } = latest.current
     const { inApp, os, sound } = settings.notify
+    const key = nextKey++
+
+    setHistory((all) => [{ ...notification, key, at: Date.now() }, ...all].slice(0, HISTORY_MAX))
+    if (sound) playNotificationSound()
+
+    // You're looking at the node already, and its page shows it's waiting on you
+    if (decodeURIComponent(pathname) === decodeURIComponent(notification.link) && document.hasFocus()) return
 
     if (inApp) {
-      const toast: Toast = { ...notification, key: nextKey++, phase: 'entering' }
+      const toast: Toast = { ...notification, key, phase: 'entering' }
       setToasts((all) => [...all.filter((t) => t.id !== notification.id), toast])
     }
 
     // Only when B-aide isn't in front: otherwise the in-app card already shows it
     if (os && typeof Notification !== 'undefined' && !document.hasFocus()) {
       const show = () => {
-        const native = new Notification(notification.title, { body: notification.summary, silent: sound })
+        const native = new Notification(notification.title, { body: `${notification.breadcrumb.join(' › ')}\n${notification.summary}`, silent: sound })
         native.onclick = () => {
           window.focus()
           navigate(notification.link)
@@ -94,18 +145,14 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       if (Notification.permission === 'granted') show()
       else if (Notification.permission === 'default') void Notification.requestPermission().then((p) => p === 'granted' && show())
     }
-
-    if (sound) playNotificationSound()
   }, [])
 
+  const api = useMemo(() => ({ notify, dismiss, seedHistory }), [notify, dismiss, seedHistory])
+  const tray = useMemo(() => ({ toasts, history, markShown, clearAll, clearHistory }), [toasts, history, markShown, clearAll, clearHistory])
+
   return (
-    <NotificationsContext.Provider value={{ notify, dismiss }}>
-      {children}
-      <NotificationTray
-        toasts={toasts}
-        onShown={(key) => setToasts((all) => all.map((t) => (t.key === key && t.phase === 'entering' ? { ...t, phase: 'shown' } : t)))}
-        onDismiss={dismiss}
-      />
+    <NotificationsContext.Provider value={api}>
+      <TrayContext.Provider value={tray}>{children}</TrayContext.Provider>
     </NotificationsContext.Provider>
   )
 }
@@ -123,11 +170,20 @@ function useDocumentHidden() {
 
 /**
  * The tray, bottom right. Cards stack newest in front, each one behind peeking out above it and
- * a little smaller, up to three deep. Hovering spreads them into a column and pauses every
- * card's 20 seconds (so does the window being hidden). New cards slide up from below;
- * dismissed and expired ones slide out to the right.
+ * a little smaller, three deep; any more wait hidden behind those. Only the visible three count
+ * down their 20 seconds, so a waiting card starts its own once it moves up, and every card gets
+ * its moment on screen. Hovering spreads every card into a column with Clear all and View history
+ * under it, and pauses every card's 20 seconds (so does the window being hidden). View history
+ * opens the history in the side pane; while it's open the tray hides, with every card paused.
+ * New cards slide up from below; dismissed and expired ones slide out to the right.
  */
-function NotificationTray({ toasts, onShown, onDismiss }: { toasts: Toast[]; onShown: (key: number) => void; onDismiss: (id: string) => void }) {
+export function NotificationTray() {
+  const { toasts, markShown: onShown, clearAll: onClearAll } = useTray()
+  const { dismiss: onDismiss } = useNotifications()
+  const sidePane = useSidePane()
+  const suspended = sidePane.current?.id === HISTORY_ID
+  const onViewHistory = () => sidePane.show({ id: HISTORY_ID, title: 'Notifications', actions: <ClearHistoryButton />, content: <NotificationHistory /> })
+
   const [hovered, setHovered] = useState(false)
   const hidden = useDocumentHidden()
   const [heights, setHeights] = useState<Record<number, number>>({})
@@ -137,14 +193,14 @@ function NotificationTray({ toasts, onShown, onDismiss }: { toasts: Toast[]; onS
   // Newest first; leaving cards keep their last spot while they slide out
   const ordered = [...toasts].reverse()
   const staying = ordered.filter((t) => t.phase !== 'leaving')
-  if (staying.length === 0 && hovered) setHovered(false)
+  if ((staying.length === 0 || suspended) && hovered) setHovered(false)
 
   const frontHeight = staying[0] ? (heights[staying[0].key] ?? 0) : 0
-  const expanded = hovered && staying.length > 1
+  const expanded = hovered && staying.length > 0
 
-  // Each staying card's offset up from the bottom when expanded
+  // Each staying card's offset up from the bottom when expanded, above the buttons
   const offsets = new Map<number, number>()
-  let y = 0
+  let y = FOOTER_PX + GAP_PX
   for (const t of staying) {
     offsets.set(t.key, y)
     y += (heights[t.key] ?? 0) + GAP_PX
@@ -157,7 +213,7 @@ function NotificationTray({ toasts, onShown, onDismiss }: { toasts: Toast[]; onS
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       className="fixed bottom-4 right-4 z-50 w-[22rem] max-w-[calc(100vw-2rem)] transition-[height] duration-300"
-      style={{ height: trayHeight, pointerEvents: staying.length ? 'auto' : 'none' }}
+      style={{ height: trayHeight, pointerEvents: staying.length && !suspended ? 'auto' : 'none', visibility: suspended ? 'hidden' : undefined }}
     >
       {ordered.map((toast) => {
         const index = staying.indexOf(toast)
@@ -166,7 +222,7 @@ function NotificationTray({ toasts, onShown, onDismiss }: { toasts: Toast[]; onS
             key={toast.key}
             toast={toast}
             index={index}
-            paused={hovered || hidden}
+            paused={hovered || hidden || suspended || index >= VISIBLE}
             expanded={expanded}
             expandedOffset={offsets.get(toast.key) ?? 0}
             height={heights[toast.key] ?? 0}
@@ -178,7 +234,26 @@ function NotificationTray({ toasts, onShown, onDismiss }: { toasts: Toast[]; onS
           />
         )
       })}
+      <div
+        className="absolute inset-x-0 bottom-0 flex flex-row items-center justify-end gap-1 transition-opacity duration-200"
+        style={{ height: FOOTER_PX, opacity: expanded ? 1 : 0, pointerEvents: expanded ? 'auto' : 'none' }}
+      >
+        <TrayButton onClick={onClearAll}>Clear all</TrayButton>
+        <TrayButton onClick={onViewHistory}>View history</TrayButton>
+      </div>
     </div>
+  )
+}
+
+function TrayButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="rounded-md bg-surface px-2.5 py-1 text-xs font-medium text-text-muted shadow-md hover:bg-hover-1 hover:text-text transition-colors"
+    >
+      {children}
+    </button>
   )
 }
 
@@ -262,11 +337,69 @@ function TrayCard({ toast, index, paused, expanded, expandedOffset, height, fron
           title={toast.title}
           activity={toast.activity}
           summary={toast.summary}
+          breadcrumb={toast.breadcrumb}
           link={toast.link}
           onOpen={() => onDismiss(toast.id)}
           onDismiss={() => onDismiss(toast.id)}
         />
       </div>
     </div>
+  )
+}
+
+/** "just now", "4 minutes ago", re-worked every 30 seconds while shown. */
+function useNow(intervalMs: number) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), intervalMs)
+    return () => clearInterval(timer)
+  }, [intervalMs])
+  return now
+}
+
+function ago(at: number, now: number) {
+  return now - at < 60_000 ? 'just now' : formatDistanceToNowStrict(at, { addSuffix: true })
+}
+
+/** The side pane takeover's ID for the history. */
+const HISTORY_ID = 'notification-history'
+
+function ClearHistoryButton() {
+  const { history, clearHistory } = useTray()
+  if (history.length === 0) return null
+  return (
+    <button type="button" onClick={clearHistory} className="rounded-md px-2 py-1 text-xs text-text-muted hover:bg-hover-1 hover:text-text transition-colors">
+      Clear history
+    </button>
+  )
+}
+
+/**
+ * Every notification this run of the app, newest first, shown in the side pane in place of a
+ * node's children (on a page without a side pane, in an empty main-side layout in its place). In memory only: it's empty
+ * again after a restart. Clicking one opens its node, and the history stays open.
+ */
+function NotificationHistory() {
+  const { history } = useTray()
+  const now = useNow(30_000)
+
+  if (history.length === 0) return <p className="px-4 py-6 text-center text-sm text-text-muted">Nothing yet. Notifications from this session collect here.</p>
+
+  return (
+    <ul className="flex flex-col gap-2 p-2">
+      {history.map((entry) => (
+        <li key={entry.key}>
+          <Endeavor
+            mode="notification"
+            title={entry.title}
+            activity={entry.activity}
+            summary={entry.summary}
+            breadcrumb={entry.breadcrumb}
+            link={entry.link}
+            time={ago(entry.at, now)}
+          />
+        </li>
+      ))}
+    </ul>
   )
 }

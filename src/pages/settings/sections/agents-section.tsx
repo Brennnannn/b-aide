@@ -1,9 +1,10 @@
-import { Gavel, RotateCcw, TriangleAlert } from 'lucide-react'
+import { Bot, Gavel, RotateCcw, TriangleAlert } from 'lucide-react'
 import { Button, FormField, SelectField, type SelectOption } from '@ui'
 import { STAGE_STYLES } from '../../../components/status-pill'
 import { AGENTS, connectionLabel, modelLabel, modelRef, parseModelRef, providerOf, type AgentDefinition, type AgentId, type Settings } from '../settings-model'
 import { useConnections } from './accounts-section'
 import { Hint, ToggleChip, useSettingsForm } from './shared'
+import type { SettingsSection } from '../settings-section'
 
 const AGENT_ICONS: Record<AgentId, React.ComponentType<{ className?: string }>> = {
   dialogue: STAGE_STYLES.dialogue.icon,
@@ -134,4 +135,12 @@ function AgentRow({ agent }: { agent: AgentDefinition }) {
       </div>
     </div>
   )
+}
+
+export const agentsSection: SettingsSection = {
+  id: 'agents',
+  label: 'Agents',
+  icon: Bot,
+  description: "The model, effort, turn limit and tools each agent runs with. MCP servers from a project's .mcp.json will be listed with each agent's tools.",
+  Component: AgentsSection,
 }

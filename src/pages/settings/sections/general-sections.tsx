@@ -1,9 +1,8 @@
-import { useState } from 'react'
-import { Folder, Loader2 } from 'lucide-react'
-import { Button, FormArray, FormField, SelectField, useArrayFieldPath } from '@ui'
-import { api } from '../../../lib/api'
-import { THEME_OPTIONS, emptyProject, type ProjectSettings, type Settings } from '../settings-model'
+import { Gauge, Palette, TriangleAlert } from 'lucide-react'
+import { FormField, SelectField } from '@ui'
+import { THEME_OPTIONS, type Settings } from '../settings-model'
 import { Hint, useSettingsForm } from './shared'
+import type { SettingsSection } from '../settings-section'
 
 const positiveWhole = (value: unknown) => (value === '' || /^[1-9]\d*$/.test(String(value)) ? undefined : ['A whole number, 1 or more'])
 
@@ -16,68 +15,6 @@ export function GeneralSection() {
         options={THEME_OPTIONS}
         info="System follows Windows' light or dark setting, and changes when it does."
         className="p-2"
-      />
-    </div>
-  )
-}
-
-export function ProjectsSection() {
-  const { form } = useSettingsForm()
-  return (
-    <div className="flex flex-col gap-2">
-      <FormArray<ProjectSettings>
-        fieldName="projects"
-        createItem={emptyProject}
-        minimumItems={0}
-        addLabel="Add project"
-        itemHeader={(i) => form.projects[i]?.name || form.projects[i]?.path || 'New project'}
-      >
-        <ProjectFields />
-      </FormArray>
-      <Hint>Removing a project only makes B-aide forget it. The folder isn't touched.</Hint>
-    </div>
-  )
-}
-
-/** One project's fields, inside its FormArray item. */
-function ProjectFields() {
-  const path = useArrayFieldPath()
-  const { setFormField } = useSettingsForm()
-  const [picking, setPicking] = useState(false)
-
-  const pick = async () => {
-    setPicking(true)
-    try {
-      const { dir } = await api.pickFolder()
-      if (!dir) return
-      const set = setFormField as (field: string, value: string) => void
-      set(path('path'), dir)
-      set(path('name'), dir.split(/[\\/]/).filter(Boolean).pop() ?? dir)
-    } finally {
-      setPicking(false)
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-end gap-2">
-        <FormField fieldName={path('path')} label="Folder" placeholder="D:\projects\my-app" className="p-2 font-mono text-sm" />
-        <Button onClick={pick} disabled={picking} className="gap-2 shrink-0">
-          {picking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Folder className="h-4 w-4" />}
-          Select Folder
-        </Button>
-      </div>
-      <div className="flex flex-col sm:flex-row gap-3">
-        <FormField fieldName={path('name')} label="Display name" placeholder="Defaults to the folder name" className="p-2" />
-        <FormField fieldName={path('defaultBranch')} label="Default branch" placeholder="main" className="p-2 font-mono text-sm" />
-      </div>
-      <FormField
-        fieldName={path('ignoredPaths')}
-        type="textarea"
-        label="Ignored paths"
-        info="One glob per line. Agents leave these alone."
-        placeholder={'dist/**\nvendor/**'}
-        className="p-2 font-mono text-sm min-h-20"
       />
     </div>
   )
@@ -160,3 +97,15 @@ function UsageSummary() {
     </div>
   )
 }
+
+export const generalSection: SettingsSection = { id: 'general', label: 'General', icon: Palette, Component: GeneralSection }
+
+export const escalationSection: SettingsSection = {
+  id: 'escalation',
+  label: 'Escalation',
+  icon: TriangleAlert,
+  description: 'When B-aide stops a task and asks you. Approving plans, overrides and rule changes are always yours.',
+  Component: EscalationSection,
+}
+
+export const limitsSection: SettingsSection = { id: 'limits', label: 'Limits', icon: Gauge, description: 'How much runs at once, and what it may spend.', Component: LimitsSection }

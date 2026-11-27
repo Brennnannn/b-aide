@@ -12,8 +12,9 @@ import { PROGRESS_COLORS, StatusPill, describeActivity, type Progress, activityP
  * - `card`: one of its children. The header and summary; opens `link` when clicked.
  * - `chip`: a one-line pill for dense views like the tree map. Coloured by its progress, with
  *   the icon of its stage (or node state) beside the title.
- * - `notification`: a card in the notification tray. Like `card`, but with no progress border,
- *   and an X that dismisses it where the status pill would be. Clicking anywhere else opens `link`.
+ * - `notification`: a card in the notification tray (and its history). Like `card`, but with no
+ *   progress border, a breadcrumb line above the title, the stage's icon beside it, and an X that
+ *   dismisses it where the status pill would be. Clicking anywhere else opens `link`.
  */
 export type EndeavorMode = 'full' | 'card' | 'chip' | 'notification'
 
@@ -45,8 +46,12 @@ type EndeavorProps = {
   summary?: string
   /** Card and notification: where clicking the card goes. (A chip leaves clicking to whatever holds it.) */
   link?: string
-  /** Notification only: called by its X. */
+  /** Notification only: where it lives, outermost first (project, root, ..., parent), on a muted line above the title. */
+  breadcrumb?: string[]
+  /** Notification only: called by its X. Omit (as history does) for no X; `time` shows there instead. */
   onDismiss?: () => void
+  /** Notification only, without `onDismiss`: when it arrived ("4m ago"). */
+  time?: string
   /** Notification only: called when it's clicked through to `link`. */
   onOpen?: () => void
   /**
@@ -81,7 +86,7 @@ function heroStyle(heroId?: string): CSSProperties {
  * ```
  */
 export function Endeavor(props: EndeavorProps) {
-  const { mode, title, activity, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, run, summary, link, heroId, onDismiss, onOpen } = props
+  const { mode, title, activity, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, run, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
   const pillColor = activityStyle(activity).color
   const progress = givenProgress ?? activityProgress(activity)
   const progressColor = PROGRESS_COLORS[progress]
@@ -108,31 +113,11 @@ export function Endeavor(props: EndeavorProps) {
               <ListStart className="h-5 w-5" />
             </span>
           ))}
-        <h2 className={`font-semibold ${isActive ? 'text-lg truncate' : 'text-base break-words'}`}>
-          {isNotification && link ? (
-            // Stretched over the whole card (it's `relative`), so clicking anywhere but the X opens it
-            <Link to={link} onClick={onOpen} className="after:absolute after:inset-0 focus:outline-none">
-              {title}
-            </Link>
-          ) : (
-            title
-          )}
-        </h2>
+        <h2 className={`font-semibold ${isActive ? 'text-lg truncate' : 'text-base break-words'}`}>{title}</h2>
       </div>
       <div className="shrink-0 flex flex-row items-center gap-3">
         <ChildCount count={childCount} />
-        {isNotification ? (
-          <button
-            type="button"
-            onClick={onDismiss}
-            title="Dismiss"
-            className="relative z-10 -m-1 rounded-md p-1 text-text-muted hover:bg-hover-1 hover:text-text transition-colors"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        ) : (
-          <StatusPill activity={activity} />
-        )}
+        <StatusPill activity={activity} />
       </div>
     </div>
   )
@@ -140,10 +125,46 @@ export function Endeavor(props: EndeavorProps) {
   const cardStyle = { borderColor: progressColor, ...heroStyle(heroId) }
 
   if (isNotification) {
+    const { icon: StageIcon } = activityStyle(activity)
     // No hero name: the same endeavor may be on the page too, and two elements can't share one
     return (
-      <Card className="relative flex flex-col overflow-hidden shadow-lg transition-[filter] hover:brightness-110">
-        {header}
+      <Card className={`relative flex flex-col overflow-hidden border border-trim transition-[filter] hover:brightness-110 ${onDismiss ? 'shadow-lg' : ''}`}>
+        <div
+          className="flex flex-row items-start justify-between gap-3 px-4 pt-2.5 pb-2"
+          style={{ background: `linear-gradient(to bottom left, ${pillColor}55, var(--color-surface) 70%)` }}
+        >
+          <div className="flex min-w-0 flex-col">
+            {breadcrumb && breadcrumb.length > 0 && (
+              // Truncates from the left (rtl), so the nearest parent stays readable
+              <p className="truncate text-xs text-text-muted [direction:rtl] text-left" title={breadcrumb.join(' › ')}>
+                <bdi>{breadcrumb.join(' › ')}</bdi>
+              </p>
+            )}
+            <h2 className="flex flex-row items-center gap-1.5 text-base font-semibold break-words">
+              <StageIcon className="h-4 w-4 shrink-0" style={{ color: pillColor }} aria-label={describeActivity(activity, progress)} />
+              {link ? (
+                // Stretched over the whole card (it's `relative`), so clicking anywhere but the X opens it
+                <Link to={link} onClick={onOpen} className="after:absolute after:inset-0 focus:outline-none">
+                  {title}
+                </Link>
+              ) : (
+                title
+              )}
+            </h2>
+          </div>
+          {onDismiss ? (
+            <button
+              type="button"
+              onClick={onDismiss}
+              title="Dismiss"
+              className="relative z-10 -mr-1 mt-0.5 shrink-0 rounded-md p-1 text-text-muted hover:bg-hover-1 hover:text-text transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          ) : (
+            time && <span className="mt-0.5 shrink-0 text-xs text-text-muted">{time}</span>
+          )}
+        </div>
         {summary && (
           <div className="px-4 pb-3">
             <p className="text-sm text-text-muted line-clamp-2">{summary}</p>

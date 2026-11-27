@@ -7,7 +7,9 @@ import { ExplorerNav } from '../../components/nav/explorer-nav'
 import type { TreeMapNode } from '../../components/tree-map/tree-map'
 import { ancestry, endeavorPath, parentId } from '../../lib/endeavor-path'
 import { projectPath } from '../../lib/projects'
-import { WorkPane } from './work-pane'
+import { PaneLayout } from '../../components/pane-layout/pane-layout'
+import { SignOffBody, type SignOff } from '../../components/endeavor/sign-off'
+import { signOffFixing, signOffOverridden, signOffPreparing, signOffReady, signOffShipLater } from './sample-sign-off'
 
 // TEMPORARY: sample data for designing the endeavor card, one entry per situation it has to
 // show. Delete once endeavors are read from the project.
@@ -15,7 +17,8 @@ import { WorkPane } from './work-pane'
 type Sample = {
   label: string
   activity: EndeavorActivity
-  body: ReactNode
+  /** A function gets the link to a node, for bodies that link into the tree. */
+  body: ReactNode | ((link: (id: string) => string) => ReactNode)
   /** A bare label gets the sample colouring below; an object sets its own CSS colour. */
   actions: (string | { label: string; color: string })[]
   placeholder?: string
@@ -139,7 +142,26 @@ const samples: Sample[] = [
     ),
     actions: ['Continue', 'Abort'],
   },
+  signOffSample('Sign-off, ready', { stage: null, state: 'built', acting: false }, signOffReady, true),
+  signOffSample('Sign-off, ship later', { stage: null, state: 'built', acting: false }, signOffShipLater, true),
+  signOffSample('Sign-off, preparing', { stage: 'reviewing', state: 'built', acting: true }, signOffPreparing, false),
+  signOffSample('Sign-off, overridden failure', { stage: null, state: 'built', acting: false }, signOffOverridden, true),
+  signOffSample('Sign-off, fix task running', { stage: 'building', state: 'built', acting: true }, signOffFixing, false),
 ]
+
+/**
+ * A sign-off page sample: its body is the sign-off view, Sign off is the action when it's
+ * available, and the message box is Request fix.
+ */
+function signOffSample(label: string, activity: EndeavorActivity, signOff: SignOff, canSignOff: boolean): Sample {
+  return {
+    label,
+    activity,
+    body: (link) => <SignOffBody signOff={signOff} nodeLink={link} onFixInstead={() => {}} />,
+    actions: canSignOff ? [{ label: 'Sign off', color: 'var(--color-success)' }] : [],
+    placeholder: 'Something the checks missed? Describe it to request a fix',
+  }
+}
 
 type SampleNode = { title: string; summary: string; activity: EndeavorActivity }
 
@@ -310,8 +332,9 @@ export function SampleWorkPane({ project, status, id }: SampleWorkPaneProps) {
           </option>
         ))}
       </select>
-      <WorkPane
-        main={
+      <PaneLayout
+        mode="main-side"
+        left={
           <Endeavor
             mode="full"
             heroId={id}
@@ -338,7 +361,7 @@ export function SampleWorkPane({ project, status, id }: SampleWorkPaneProps) {
             placeholder={sample.placeholder}
             run={sample.run}
           >
-            {sample.body}
+            {typeof sample.body === 'function' ? sample.body(link) : sample.body}
             {sent.map((text, i) => (
               <Turn key={i} who="Brennan">
                 {text}
@@ -346,8 +369,7 @@ export function SampleWorkPane({ project, status, id }: SampleWorkPaneProps) {
             ))}
           </Endeavor>
         }
-      >
-        {childIds(id).map((child) => {
+        right={childIds(id).map((child) => {
           const { title, summary, activity } = sampleTree[child]!
           return (
             <Endeavor
@@ -363,7 +385,7 @@ export function SampleWorkPane({ project, status, id }: SampleWorkPaneProps) {
             />
           )
         })}
-      </WorkPane>
+      />
     </>
   )
 }

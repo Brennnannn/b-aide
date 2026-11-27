@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react'
-import { Bell, Download, GitPullRequest, Music, Play, Upload } from 'lucide-react'
+import { Bell, Database, Download, GitBranch, GitPullRequest, Music, Play, Upload } from 'lucide-react'
 import { Button, CheckboxField, FormField } from '@ui'
 import { useSettings } from '../../../lib/settings-context'
 import { useStatus } from '../../../lib/status-context'
 import type { Settings } from '../settings-model'
-import { useNotifications, type EndeavorNotification } from '../../../components/notifications/notifications'
+import { useNotifications } from '../../../components/notifications/notifications'
+import { sendSampleNotifications } from '../../../lib/sample-notifications'
 import { getNotificationSound, playNotificationSound, setNotificationSound } from '../../../lib/notification-sound'
-import { endeavorPath } from '../../../lib/endeavor-path'
 import { Group, Hint, useSettingsForm } from './shared'
+import type { SettingsSection } from '../settings-section'
 
 export function NotificationsSection() {
   const { form, setFormField } = useSettingsForm()
@@ -54,24 +55,15 @@ export function NotificationsSection() {
 }
 
 /**
- * TEMPORARY: three sample nodes arriving at once, to see the tray stack. Remove once real
- * notifications fire when a node moves to awaiting action.
+ * TEMPORARY: five sample nodes arriving at once (more than the three the stack shows), to see
+ * the tray stack. Remove once real notifications fire when a node moves to awaiting action.
  */
 function TestNotificationsButton() {
   const { notify } = useNotifications()
   const { status } = useStatus()
   const project = status?.projects[0]
 
-  const send = () => {
-    if (!project) return
-    const link = (id: string) => endeavorPath(project, 'working', id)
-    const samples: EndeavorNotification[] = [
-      { id: 'checkout.4f1a2.b7d05.6c2f0', title: 'Refund dialog', activity: { stage: 'dialogue', state: 'discussing', acting: false }, summary: 'Claude replied. Your turn in the Dialogue.', link: link('checkout.4f1a2.b7d05.6c2f0') },
-      { id: 'checkout.4f1a2.b7d05', title: 'Refunds', activity: { stage: 'scoping', state: 'solved', acting: false }, summary: 'The build plan is ready for your approval.', link: link('checkout.4f1a2.b7d05') },
-      { id: 'checkout.4f1a2.b7d05.3e9a1', title: 'Refund API', activity: { stage: 'building', state: 'solved', acting: false }, summary: 'The rule "no-direct-db" failed 3 times. Escalated to you.', link: link('checkout.4f1a2.b7d05.3e9a1') },
-    ]
-    samples.forEach((n, i) => setTimeout(() => notify(n), i * 250))
-  }
+  const send = () => project && sendSampleNotifications(notify, project)
 
   return (
     <Button onClick={send} disabled={!project} className="self-start gap-1.5 text-xs">
@@ -171,3 +163,15 @@ export function DataSection() {
     </div>
   )
 }
+
+export const notificationsSection: SettingsSection = { id: 'notifications', label: 'Notifications', icon: Bell, Component: NotificationsSection }
+
+export const gitSection: SettingsSection = {
+  id: 'git',
+  label: 'Git',
+  icon: GitBranch,
+  setup: { description: 'Only needed for pushing and opening pull requests. Commits are made as you either way.', optional: true },
+  Component: GitSection,
+}
+
+export const dataSection: SettingsSection = { id: 'data', label: 'Data', icon: Database, Component: DataSection }

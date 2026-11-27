@@ -350,11 +350,11 @@ end your turn.
 2. Commits it on the task branch and applies the task onto the endeavor branch's tip as one
    commit, with `message` and the trailers (`B-aide-Task:`, `B-aide-Node:` per node, co-authors). On a
    conflict, leaves the markers in the worktree.
-3. Runs the edit rules and review commands selected by the changed files, in the worktree,
-   at that commit. No time limit; the user can stop a check from the UI, which counts as it
+3. Runs the review commands selected by the changed files, in the worktree, at that commit
+   (re-running the setup command first if the change touches the manifest or lockfile). No time limit; the user can stop a check from the UI, which counts as it
    failing.
 4. Hands the task to a review session (in the same worktree) if any agent review
-   rules are selected; otherwise merges it under the endeavor's merge lock, re-applying it
+   rules are selected; otherwise merges it into the endeavor branch, re-applying it
    and re-running step 3 first if the endeavor branch moved.
 
 **Fixed silently:** trailing whitespace in `message`; trailers the session wrote itself
@@ -408,12 +408,12 @@ them to the user if they matter.
 | Parameter | Type | Description |
 |---|---|---|
 | `scope` | `"project"` or `"personal"`, default `"project"` | Personal only when the user asks for a rule of their own. Publish rules are always the project's. |
-| `type` | `"dialogue"`, `"scoping"`, `"build"`, `"edit"`, `"review"` or `"publish"`, required | Which agent or step the rule is for. |
+| `type` | `"dialogue"`, `"scoping"`, `"build"`, `"review"` or `"publish"`, required | Which agent or step the rule is for. |
 | `name` | string, required | The rule's folder name: lowercase letters, digits and hyphens. |
 | `description` | string, required | When the rule applies, in one sentence. Build rules are chosen by it; for a check, it says what passing means; for a publish rule, it's the kind of change, as the user picks it. |
 | `steps` | array of `{run}` or `{confirm}` | Publish rules only: the procedure, in order. `run` is a shell command, run from the repository root at the signed-off commit; `confirm` is the text shown while it waits for the user. `[]` for a kind that ships nothing on its own. |
-| `paths` | string[] | Build, edit and review rules: glob patterns, relative to the repository root, for the files the rule concerns. Without it a check runs on every change, and a build rule is chosen only by its description. |
-| `run` | string | Edit rules and review commands: the command, run from the repository root. A review rule with `run` is a command; one without is an agent rule, and its `body` is what the review session carries out. A script in the rule's folder is named by its path from the root, e.g. `node b-aide/rules/edit/color-tokens/check.mjs`. |
+| `paths` | string[] | Build and review rules: glob patterns, relative to the repository root, for the files the rule concerns. Without it a check runs on every change, and a build rule is chosen only by its description. |
+| `run` | string | Review commands: the command, run from the repository root. A review rule with `run` is a command; one without is an agent rule, and its `body` is what the review session carries out. A script in the rule's folder is named by its path from the root, e.g. `node b-aide/rules/review/color-tokens/check.mjs`. |
 | `tools` | string[] | Rules an agent reads: MCP servers from the project's `.mcp.json`, or `WebFetch`, `WebSearch`. |
 | `body` | string | Markdown. For guidance and agent rules, what the agent reads, with any `` !`command` `` whose output it should get. Optional for commands. |
 
@@ -433,15 +433,14 @@ problems; fix them and call write_rule again:`
 |---|---|
 | `name` is a slug | `name "Color Tokens" isn't valid: use lowercase letters, digits and hyphens, e.g. color-tokens.` |
 | `description` isn't empty | `description is empty. Say when this rule applies.` |
-| Edit rules have `run` | `edit rules run a command, so they need run.` |
 | Review rules have `run` or a body | `A review rule needs run (a command) or a body (instructions for the review session).` |
-| `run` only on commands | `run is for edit rules and review commands; a build rule is read, not run.` |
-| `paths` only where something selects by it | `paths is for build, edit and review rules; every Dialogue rule reaches every Dialogue session.` |
+| `run` only on commands | `run is for review commands; a build rule is read, not run.` |
+| `paths` only where something selects by it | `paths is for build and review rules; every Dialogue rule reaches every Dialogue session.` |
 | `tools` only where an agent reads the rule | `tools is for rules an agent reads; a command can't use MCP servers.` |
 | A body where an agent reads it | `A build rule's body is what the build session reads; it's empty.` |
 | `paths` are valid, relative, inside the repo | `paths: "src/[pages" isn't a valid pattern.` · `paths: "../shared/**" is outside the repository.` |
 | `tools` exist | `tools: no server "playwrite" in .mcp.json. Servers: playwright, postgres.` |
-| A file `run` names in the rule's folder exists | `run names b-aide/rules/edit/color-tokens/check.mjs, which doesn't exist. Write it with write_rule_file.` |
+| A file `run` names in the rule's folder exists | `run names b-aide/rules/review/color-tokens/check.mjs, which doesn't exist. Write it with write_rule_file.` |
 | Embedded commands run | The command and its exit code, `It runs whenever this rule is injected, so it has to work:`, then its output. |
 | Publish rules have `steps` | `publish rules need steps; pass [] for a kind that ships nothing on its own.` |
 | `steps` only on publish | `steps is for publish rules.` |
@@ -449,7 +448,7 @@ problems; fix them and call write_rule again:`
 | Steps aren't empty | `steps[2].run is empty.` |
 | No check or agent fields on publish | `paths, run and tools aren't for publish rules: no agent reads them and no file selects them.` |
 | Publish rules are the project's | `Publish rules belong to the project: everyone who signs off uses them. Leave out scope.` |
-| `B_AIDE_` variables exist | `steps[2] uses $B_AIDE_TITEL; the variables are B_AIDE_BASE, B_AIDE_CHANGED_FILES, B_AIDE_NODES, B_AIDE_SIGNOFF, B_AIDE_ENDEAVOR, B_AIDE_TITLE, B_AIDE_SUMMARY, B_AIDE_COMPLETE.` |
+| `B_AIDE_` variables exist | `steps[2] uses $B_AIDE_TITEL; the variables are B_AIDE_BASE, B_AIDE_CHANGED_FILES, B_AIDE_NODES, B_AIDE_START, B_AIDE_ENDEAVOR, B_AIDE_TITLE, B_AIDE_SUMMARY, B_AIDE_COMPLETE.` |
 | A file in the rule's folder that a step names exists | `steps[1] names b-aide/rules/publish/hotfix/sync.sh, which doesn't exist. Write it with write_rule_file.` |
 
 **Notes** (written anyway, listed after the result):
@@ -463,7 +462,7 @@ problems; fix them and call write_rule again:`
 - For a rule with embedded commands: what each printed, so the user sees what the agent will
   get.
 
-**Result:** `Wrote b-aide/rules/edit/color-tokens/SKILL.md.` Then any notes.
+**Result:** `Wrote b-aide/rules/review/color-tokens/SKILL.md.` Then any notes.
 
 # write_rule_file
 
@@ -485,11 +484,11 @@ its body points to. Pass the whole content. The rule must exist; write its `SKIL
 
 | Check | Error |
 |---|---|
-| The rule exists | `No edit rule "color-tokens". Create it with write_rule first.` |
+| The rule exists | `No review rule "color-tokens". Create it with write_rule first.` |
 | Inside the rule's folder | `path "../ui/x.mjs" is outside the rule's folder.` |
 | Not `SKILL.md` | `SKILL.md is written with write_rule.` |
 
-**Result:** `Wrote b-aide/rules/edit/color-tokens/check.mjs.` If the rule's command
+**Result:** `Wrote b-aide/rules/review/color-tokens/check.mjs.` If the rule's command
 names this file: `Not tried since this change.`
 
 # delete_rule
@@ -507,26 +506,25 @@ plans name them), so a rename is a delete and a new rule.
 | `file` | string | A file in its folder, relative to it. Without it, the whole rule goes. |
 
 **Errors:**
-- `No edit rule "color-token". Edit rules: color-tokens, no-console.`
+- `No review rule "color-token". Review rules: color-tokens, no-console, typecheck.`
 - (publish) `Checkout and Refunds are endeavors of kind feature. The user has to change their kind first.`
 - `color-tokens has no file chek.mjs. Its files: SKILL.md, check.mjs.`
 - `To delete SKILL.md, delete the rule (leave out file).`
 
-**Result:** `Deleted the edit rule color-tokens.` If its command named the deleted file:
+**Result:** `Deleted the review rule color-tokens.` If its command named the deleted file:
 `Its run still names check.mjs; change run with write_rule.`
 
 # try_rule
 
 Legislator only.
 
-**Description:** Runs a check's command the way B-aide will, with your current version of
+**Description:** Runs a review command the way B-aide will, with your current version of
 the rule, and returns its exit code and output. Run it on the current code, on sample files
 you pass, and on the prompting commit when there is one. The user sees every run.
 
 | Parameter | Type | Description |
 |---|---|---|
 | `scope` | `"project"` or `"personal"`, default `"project"` | |
-| `type` | `"edit"` or `"review"`, required | |
 | `name` | string, required | The rule. |
 | `on` | `"current"`, `"sample"` or `"prompting"`, required | `current`: your worktree, the project's signed-off code. `sample`: your worktree plus the files in `files`, removed again afterwards. `prompting`: the commit your first message names, the way `submit` ran it. |
 | `files` | array of `{path, content}` | With `on: "sample"`: files to write for this run, relative to the repository root. They're the changed files the command sees. |
@@ -571,7 +569,7 @@ same rule replaces your earlier verdict.
 | `problems[].what` | string, required | What's wrong, and how you saw it (for a page: what you did and what happened). |
 | `problems[].fix` | string, required | What to do instead. |
 | `suggest_rule` | object | Optional, on a pass or a fail: a rule change that would stop this kind of problem being built, or catch it with a command instead of review. The user decides whether to act on it. |
-| `suggest_rule.type` | `"build"`, `"edit"` or `"review"`, required | Build to prevent it, edit for a fast per-file check, review for a slower command. |
+| `suggest_rule.type` | `"build"` or `"review"`, required | Build to prevent it, review to catch it (a command where code can decide it). |
 | `suggest_rule.name` | string | An existing rule to change. Leave out to suggest a new one. |
 | `suggest_rule.proposal` | string, required | What the rule should say or check, in a sentence or two. B-aide attaches this commit and your verdict as the evidence. |
 

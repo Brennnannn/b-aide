@@ -13,6 +13,7 @@ import {
   type ProviderId,
 } from '../settings-model'
 import { Group, Hint, useSettingsForm } from './shared'
+import type { SettingsSection, SettingsSectionProps } from '../settings-section'
 
 /**
  * Every connection agents can use: the Claude subscription from the CLI's live sign-in, then the
@@ -30,7 +31,7 @@ export function useConnections(): Connection[] {
 /** TEMPORARY: B-aide doesn't run sessions yet, so none use any connection. */
 const activeSessionsOn = (_connection: ConnectionId) => 0
 
-export function AccountsSection() {
+export function AccountsSection({ surface }: SettingsSectionProps) {
   const connections = useConnections()
   return (
     <div className="flex flex-col gap-6">
@@ -45,7 +46,7 @@ export function AccountsSection() {
         ) : (
           <Hint>No connections yet. Agents can't run until one is connected.</Hint>
         )}
-        <Hint>Each agent picks its own model below, and the model decides which connection pays for it.</Hint>
+        {surface === 'settings' && <Hint>Each agent picks its own model below, and the model decides which connection pays for it.</Hint>}
       </Group>
     </div>
   )
@@ -230,4 +231,13 @@ function ConnectionRow({ connection }: { connection: Connection }) {
       )}
     </li>
   )
+}
+
+export const accountsSection: SettingsSection = {
+  id: 'accounts',
+  label: 'Accounts',
+  icon: KeyRound,
+  description: 'The accounts agents run on. Connect as many as you like and mix them across agents.',
+  setup: { description: 'Connect at least one account for agents to run on. You can add more and mix them across agents in Settings.' },
+  Component: AccountsSection,
 }

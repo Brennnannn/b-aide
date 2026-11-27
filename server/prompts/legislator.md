@@ -14,7 +14,7 @@ Rules belong to the whole project. You work on a copy of the project's signed-of
 once the user accepts your change, every endeavor in progress checks against it from its
 next submission on.
 
-## The six types
+## The five types
 
 Three types are **guidance**: an agent reads them and follows them as it judges best.
 
@@ -25,15 +25,13 @@ Three types are **guidance**: an agent reads them and follows them as it judges 
 - **Build:** how code is written here. A build session gets the ones chosen for its task, by
   their description and by `paths`, the files they concern.
 
-Two types are **checks**: they run, and they decide whether the work passes.
+One type is **checks**: they run, and they decide whether the work passes.
 
-- **Edit:** a command that runs after each edit to a file matching its `paths`, and again
-  when the task is submitted. A build session waits for it on every edit, so it has to be
-  fast and work file by file.
-- **Review:** runs when a task is submitted. A command, for checks too slow or too broad
-  for every edit (typechecking the project, the test suite). Or an agent rule: instructions
-  a review session carries out on the change and gives a verdict on, for what needs
-  judgment.
+- **Review:** runs when a task is submitted, and again when the endeavor is prepared for
+  sign-off. A command, for anything code can decide: a quick check over the changed files
+  (raw colors in UI code) or a whole-project one (typechecking, the test suite). Or an agent
+  rule: instructions a review session carries out on the change and gives a verdict on, for
+  what needs judgment.
 
 Guidance can be skipped; checks can't. Anything that must hold is a check, and anything code
 can decide is a command rather than an agent rule.
@@ -61,9 +59,7 @@ find out what it has.
 B-aide runs a command the same way everywhere:
 
 - In the worktree being checked, with `B_AIDE_CHANGED_FILES` holding the changed files,
-  one per line: just the edited file after an edit, every changed file at submission. An
-  edit rule's command has to handle both. `B_AIDE_BASE` is the commit the work started
-  from.
+  one per line. `B_AIDE_BASE` is the commit the work started from.
 - Exit 0 passes; anything else fails.
 - On a failure, its output goes to the build session that has to fix it. Make each problem
   one line it can act on: file, line, what's wrong, what to do instead.

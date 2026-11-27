@@ -50,12 +50,12 @@ const SAMPLE_RULES: Rule[] = [
     instructions: "The dev server's port is in $PORT. Check each changed page at 375px and 1280px wide.",
   },
   {
-    type: 'edit',
+    type: 'review',
     name: 'color-tokens',
     description: 'Colors come from theme tokens, never raw hex or Tailwind palette classes.',
     project: PROJECT,
     ...mechanical,
-    steps: [{ type: 'run', text: 'node b-aide/rules/edit/color-tokens/check.mjs' }],
+    steps: [{ type: 'run', text: 'node b-aide/rules/review/color-tokens/check.mjs' }],
   },
   {
     type: 'review',
