@@ -53,7 +53,7 @@ export const EFFORT_OPTIONS: SelectOption[] = [
 
 export const STEP_TYPE_OPTIONS: Record<RuleStepType, SelectOption> = {
   run: { label: 'Run command', value: 'run' },
-  confirm: { label: 'Wait for confirm', value: 'confirm' },
+  confirm: { label: 'Confirm', value: 'confirm' },
 }
 
 export const emptyStep = (): RuleStep => ({ type: 'run', text: '' })

@@ -28,7 +28,7 @@ export function NotificationsSection() {
   }
 
   return (
-    <Group label="When a node is waiting for your input">
+    <Group label="When a node is awaiting action or a publish finishes">
       <CheckboxField<Settings> fieldName="notify.inApp" label="Show an in-app notification" />
       <CheckboxField<Settings> fieldName="notify.os" label="Show a Windows notification" />
       <label className="flex flex-row items-center gap-2 text-sm cursor-pointer">

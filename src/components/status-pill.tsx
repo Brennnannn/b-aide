@@ -1,4 +1,4 @@
-import { Check, Hammer, LoaderCircle, MessageCircle, PenLine, Send, Summary, type LucideIcon } from 'lucide-react'
+import { Check, Hammer, LoaderCircle, MessageCircle, PenLine, Send, Signature, Summary, type LucideIcon } from 'lucide-react'
 import { TagFull } from '@ui'
 import type { EndeavorActivity, EndeavorStage, NodeState } from '../../shared/api-types'
 
@@ -29,6 +29,8 @@ export const STAGE_STYLES: Record<EndeavorStage, ActivityStyle> = {
   scoping: { label: 'Scoping', name: 'Scope', color: ENDEAVOR_COLORS.scoping, icon: Summary },
   building: { label: 'Building', name: 'Build', color: ENDEAVOR_COLORS.building, icon: Hammer },
   reviewing: { label: 'Reviewing', name: 'Review', color: ENDEAVOR_COLORS.reviewing, icon: PenLine },
+  // The root only: the gate into publish, so it shares publish's colour
+  'sign-off': { label: 'Sign off', name: 'Sign-off', color: ENDEAVOR_COLORS.publishing, icon: Signature },
   publishing: { label: 'Publishing', name: 'Publish', color: ENDEAVOR_COLORS.publishing, icon: Send },
 }
 
@@ -66,7 +68,7 @@ export const PROGRESS_COLORS: Record<Progress, string> = {
 export const PROGRESS_LABELS: Record<Progress, string> = {
   complete: 'complete',
   working: 'working',
-  'needs-work': 'awaiting input',
+  'needs-work': 'awaiting action',
 }
 
 export function activityProgress({ stage, state, acting }: EndeavorActivity): Progress {

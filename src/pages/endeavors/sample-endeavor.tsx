@@ -142,10 +142,10 @@ const samples: Sample[] = [
     ),
     actions: ['Continue', 'Abort'],
   },
-  signOffSample('Sign-off, ready', { stage: null, state: 'built', acting: false }, signOffReady, true),
-  signOffSample('Sign-off, ship later', { stage: null, state: 'built', acting: false }, signOffShipLater, true),
-  signOffSample('Sign-off, preparing', { stage: 'reviewing', state: 'built', acting: true }, signOffPreparing, false),
-  signOffSample('Sign-off, overridden failure', { stage: null, state: 'built', acting: false }, signOffOverridden, true),
+  signOffSample('Sign-off, ready', { stage: 'sign-off', state: 'built', acting: false }, signOffReady, true),
+  signOffSample('Sign-off, ship later', { stage: 'sign-off', state: 'built', acting: false }, signOffShipLater, true),
+  signOffSample('Sign-off, preparing', { stage: 'sign-off', state: 'built', acting: true }, signOffPreparing, false),
+  signOffSample('Sign-off, overridden failure', { stage: 'sign-off', state: 'built', acting: false }, signOffOverridden, true),
   signOffSample('Sign-off, fix task running', { stage: 'building', state: 'built', acting: true }, signOffFixing, false),
 ]
 
@@ -218,7 +218,8 @@ export function isSampleId(id: string | undefined): id is string {
 const mapFiller: (SampleNode & { id: string; parentId: string })[] = (() => {
   const words = ['Tax', 'Invoices', 'Coupons', 'Receipts', 'Fraud checks', 'Currency', 'Retries', 'Audit log', 'Payouts',
     'Disputes', 'Wallets', 'Tips', 'Limits', 'Exports', 'Alerts', 'Pricing', 'Bundles', 'Trials', 'Dunning', 'Reports']
-  const stages = Object.keys(STAGE_STYLES) as (keyof typeof STAGE_STYLES)[]
+  // Sign-off is the root's alone, so no leaf gets it
+  const stages = (Object.keys(STAGE_STYLES) as (keyof typeof STAGE_STYLES)[]).filter((stage) => stage !== 'sign-off')
   const waiting: EndeavorActivity['state'][] = ['open', 'discussing', 'solved', 'reopened', 'stale']
   let seed = 7
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)

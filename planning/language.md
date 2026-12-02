@@ -33,12 +33,29 @@ Status is worked out from the files and git, not stored:
 | discussing | has a Dialogue, no Answer (including a sectioned node whose children are being rearranged) |
 | solved | has an Answer only |
 | reopened | has an Answer and a Dialogue |
-| built | solved, and a build commit for it is on the endeavor branch |
+| built | solved, and a build commit for it is on the endeavor branch (on `complete` once the root is signed off) |
 | stale | built, but the Answer changed after the build commit |
 
 A design is **fully designed** when every leaf endeavor is solved.
 
 The root endeavor also has a lifecycle that is stored: `planned` or `working`. It's the one state the tree's structure can't show.
+
+**How a root ends** (decided 2026-11-27). For any other node, built is done. For the root, everything built is when sign-off can start, so it has two more states, both worked out rather than stored, like every other state:
+
+| State | Meaning | Read from |
+|---|---|---|
+| signed off | merged into `complete` | git: a sign-off commit on `complete` with its `B-aide-Endeavor:` trailer |
+| shipped | a finished publish procedure started from a commit that contains it | B-aide's record of procedures |
+
+Nothing is written into the root's file when it ends: that would be a commit on `complete` after shipping, unshipped itself. The project's endeavor list has three folders:
+
+| Folder | Roots in it |
+|---|---|
+| **Planned** | `planned` |
+| **Working** | `working` and not shipped, including signed off and still publishing, waiting at a `confirm`, stopped at a failing step, aborted, or Ship later. Its pill says which |
+| **Complete** | shipped |
+
+A Ship later or aborted root moves to Complete by itself once a later procedure ships it. A complete root is read-only, read from `complete`, where its files are; it shows the same pages as any root. **It's never reopened:** a change after sign-off is a new root endeavor. **Nothing is deleted or archived:** every root stays in its folder.
 
 Runtime state that the structure can't show either (which agent is working on a node, whether it's blocked) belongs in B-aide's own task state, not in these files.
 

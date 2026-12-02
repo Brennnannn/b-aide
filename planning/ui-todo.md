@@ -8,7 +8,7 @@ Draft, 2026-11-23. The UI still to design before the dummy data comes out and th
 
 Built 2026-11-23, reviewed and revised 2026-11-25. It's in `src/components/notifications/notifications.tsx`, with the card as `Endeavor mode="notification"`. Sample data (temporary, `src/lib/sample-notifications.ts`): the history starts with six entries from 3 minutes to a day old, and three cards arrive a moment after the app opens. Settings > Notifications > **Send test notifications** sends five more.
 
-- **One cause:** a node moving to awaiting action. A card leaves the tray once it's dismissed, clicked through, or its 20 seconds run out.
+- **Two causes:** a node moving to awaiting action, and a publish procedure finishing ("Shipped", decided 2026-11-27). A card leaves the tray once it's dismissed, clicked through, or its 20 seconds run out.
 - **The card** is the endeavor card with a 1px trim border in place of the progress border, and an X where the status pill goes. It keeps the stage-coloured gradient, with the stage's icon beside the title and a muted breadcrumb above it (project › root › … › parent, cut from the left when long). Clicking anywhere else opens the node.
 - **The tray** sits bottom right. Newest is in front, and three show as a stack, each one behind peeking out 12px and 5% smaller. Any more wait hidden, and a card's 20 seconds only start once it's among the three, so every card gets a visible moment. Hovering spreads every card into a column, with **Clear all** and **View history** under it.
 - **History:** every notification this run of the app, newest first, with how long ago. In memory only, so it's empty after a restart. It takes over the side pane (see Pane layout below) in place of the node's children, under a header with **Clear history** and an X that brings the children back. Clicking an entry opens that node and the history stays open. On a page with no side pane (the project list, Settings, Rules), the page gives way to an empty `main-side` layout with the history in its side pane; closing the history leaves both panes empty until you go somewhere else. So there's only one history view. Escape closes it, and the tray hides while it's open.
@@ -51,17 +51,13 @@ Built 2026-11-25, needs your review. [agents.md](agents.md#publish-the-sign-off-
 
 Top to bottom:
 
-1. **What pressing does:** the root's summary, why Sign off is unavailable when it is (one line with a spinner), then the procedure as one numbered list (revised 2026-11-26): **Merge into complete** first, marked as B-aide's, then the kind's steps (`run` steps as commands, `confirm` steps as "Waits for you: …"). For **Ship later** the list is just the merge, with a note that it waits under Publish. **Also ships** in amber.
-2. **Checks:** all passing is one line. Otherwise there's a row per rule with its status and time; a failure names the fix task it became, and an overridden one shows where it was granted, the reason, its output and **Fix instead**.
-3. **What was built** (collapsed): the design tree indented, each node linking to its page (and so its Answer and its Dialogue), then the `b-aide/` changes.
-4. **Tasks** (collapsed, with a warning icon when any row is flagged): one row per commit with its subject, ID and +/−, flags for edits outside its files and escalations (with the outcome and a link to its Dialogue), and its files and diff collapsed. Fix tasks show a wrench.
-5. **The whole change** (collapsed): one row per file with +/−, each opening its diff.
-6. **What came in from complete** (collapsed): sign-offs and rule changes with their commits.
+1. **What pressing does:** the root's summary, why Sign off is unavailable when it is (one line with a spinner), then the procedure as one numbered list (revised 2026-11-26), collapsed under "Sign off publishes as Feature · <description>": **Merge into complete** first, marked as B-aide's, then the kind's steps (`run` steps as commands, `confirm` steps as "Confirm: …"). For **Ship later** the list is just the merge, with a note that it waits under Publish. **Also ships** in amber.
+2. **Worth reviewing** (collapsed, only when something's flagged; revised 2026-11-27): one row per flagged task with its subject, ID and a link to its Dialogue, and why: edits outside its files, an escalation and its outcome, or a fix task (with a wrench).
+3. **Completed Plans** (collapsed): the design tree indented, each node linking to its page (and so its Answer and its Dialogue), then the `b-aide/` changes.
+4. **Deliverables** (collapsed): one row per file with +/−, each opening its diff. The per-task diffs are gone.
+5. **Checks** (last, never collapsed): all passing is one line. Otherwise there's a row per rule with its status and time; a failure names the fix task it became, and an overridden one shows where it was granted, the reason, its output and **Fix instead**. Under them, one muted line: "Checked with tangential changes: …", the sign-offs and rule changes that came in from complete, with their commits.
 
-**Open:**
-- **Request fix from a diff line** (agents.md: it attaches that file and line) isn't built. It could be a button on each diff line that attaches `file:line` to the message box.
-- The status pill reads as the node state (Built) or the running stage. Should sign-off have a label of its own, like "Ready to sign off"?
-- Which sections start open. Now only 1 and 2.
+Everything starts collapsed except the summary, the publishes-as line and the checks (decided 2026-11-27). The status pill says **Sign off** (a root-only stage in publish's colour) while it's ready or preparing; a running fix task shows Building. Diff lines keep their tint when scrolled sideways.
 
 ## 3. Rule-change page
 
@@ -76,7 +72,7 @@ The legislator's page ([agents.md](agents.md#legislator)): the rule folder's dif
 
 ## 5. Publish steps
 
-The procedure's step list with progress. A running `run` step shows elapsed time and **Stop**. A failed step shows its last ~40 lines, a link to the full output, and **Retry step** / **Skip step** / **Abort**. Only the `confirm` step (**Continue**) has a sample now.
+After Sign off is pressed, this replaces the sign-off page as the root card's body (decided 2026-11-27), so Sign off doesn't look available again. The procedure's step list with progress, the merge shown done as step 1. A running `run` step shows elapsed time and **Stop**. A failed step shows its last ~40 lines, a link to the full output, and **Retry step** / **Skip step** / **Abort**. Only the `confirm` step (**Continue**) has a sample now. Also needs the pill for each place a procedure can be (publishing, waiting for you, stopped at step N, aborted, Ship later) and the move to the Complete folder once it ships ([language.md](language.md#concepts)).
 
 ## 5b. The project's Publish control
 

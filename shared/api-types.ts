@@ -54,7 +54,8 @@ export type ProjectInspection = {
 export type EndeavorStatus = 'planned' | 'working' | 'complete'
 
 /** The stage an endeavor is in, when one is under way. See planning/agents.md. */
-export type EndeavorStage = 'dialogue' | 'scoping' | 'building' | 'reviewing' | 'publishing'
+/** `sign-off` is the root's alone: everything built, waiting for you to press Sign off (or preparing for it). */
+export type EndeavorStage = 'dialogue' | 'scoping' | 'building' | 'reviewing' | 'sign-off' | 'publishing'
 
 /** A node's state as worked out from its files and git (planning/language.md, Concepts). */
 export type NodeState = 'open' | 'sectioned' | 'discussing' | 'solved' | 'reopened' | 'built' | 'stale'

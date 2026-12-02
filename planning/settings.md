@@ -155,7 +155,7 @@ A warning across the top: *These are the base prompts every agent runs with. Edi
 
 ## Notifications
 
-When a node is waiting for your input:
+When a node is waiting for your input, and when a publish procedure finishes (decided 2026-11-27):
 
 | Setting | Default |
 |---|---|
