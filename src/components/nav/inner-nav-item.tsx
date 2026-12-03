@@ -1,12 +1,12 @@
 import { cloneElement, isValidElement, ReactElement, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import type { NavItemData } from "@ui";
 import { useRailView } from "./rail-view-context";
 import { useNavDrag } from "./nav-drag";
 
 const rowClassName =
-    "flex flex-row items-center cursor-pointer hover:bg-hover-2 px-6 py-4 border-b border-trim";
+    "group flex flex-row items-center cursor-pointer hover:bg-hover-2 px-6 py-4 border-b border-trim";
 
 /** How long a drag rests over a closed node before it opens, so you can drop deeper. */
 const OPEN_ON_HOVER_MS = 600;
@@ -17,7 +17,8 @@ const OPEN_ON_HOVER_MS = 600;
  * Navigates for `link` items, fires `onClick` for `action` items, and toggles an inline
  * nested sub-list for `node` items — the icon slot always shows a chevron for `node`
  * regardless of a caller-supplied icon, since it doubles as the expand/collapse indicator.
- * `active` highlights the row; `rename` turns its label into an input while editing. Inside a
+ * `active` highlights the row; `rename` turns its label into an input while editing; `remove`
+ * shows an X on hover that asks before deleting (`window.confirm`, Electron's own message box). Inside a
  * nav given `onMove`, a row with an `id` drags, and shows a line where it would drop (a ring for
  * into a node); a closed node opens when a drag rests on it.
  *
@@ -91,6 +92,23 @@ export function InnerNavItem({ item }: { item: NavItemData }) {
                     {item.label}
                 </div>
             ))}
+            {!isRail && item.remove && !editing && (
+                <button
+                    type="button"
+                    title={`Delete ${item.label}`}
+                    aria-label={`Delete ${item.label}`}
+                    onClick={(e) => {
+                        // Inside a link or a node's toggle: don't navigate or toggle too
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (window.confirm(item.remove!.confirm)) item.remove!.onRemove();
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    className="ml-auto -mr-2 shrink-0 rounded p-0.5 text-text-muted opacity-0 hover:bg-hover-1 hover:text-text focus-visible:opacity-100 group-hover:opacity-100 cursor-pointer"
+                >
+                    <X className="h-4 w-4" />
+                </button>
+            )}
         </>
     );
 

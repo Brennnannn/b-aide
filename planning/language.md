@@ -56,6 +56,7 @@ Decided 2026-12-03. A project's sidebar is **folders you make, and root endeavor
 - **A layout file, not file moves.** The arrangement lives in one file, `layout.json`: a flat list in display order of every folder (its ID and name) and every root (its ID), each naming its parent folder. Moving a root or a folder rewrites only this file: no endeavor file moves, so no root's branch is touched.
 - **Its own branch.** `layout.json` is committed to the project's `b-aide/layout` branch, which holds nothing else and is never merged. Code commits a move there without checking it out (git's plumbing writes the tree and commit directly) and pushes it, and fetches it when the project opens, so the layout follows you across machines. It's never on `complete`, so arranging folders is never something a publish procedure ships. Two machines' moves merge per entry; the later one wins on the same entry.
 - **New things go into the selected folder** (the highlighted one, the folder last clicked; clicking it again deselects it), or the top level. **+ Folder** adds "New folder" with its name ready to edit; double-click a folder's name to rename it. **+ Endeavor** opens a [new root](#a-new-root).
+- **Deleting:** a folder or a draft shows an X on hover, and asks first (`window.confirm`, Electron's own message box). A deleted folder's contents move up to its parent, in its place. A root can't be deleted (nothing is), only moved.
 - A root missing from `layout.json` (made on another machine before its layout synced, say) shows at the top level.
 
 ### A new root

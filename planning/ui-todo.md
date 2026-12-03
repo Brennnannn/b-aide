@@ -101,7 +101,7 @@ Built 2026-12-03, needs your review. Open the root (Checkout) and pick a **Publi
 - **Aborted** (try **Signed off, aborted**): the card's actions are **Publish again** and **Mark shipped**, with a line on what Publish again would also ship.
 - **Publish again** (try **Publishing again, running step**): `startedBy: 'publish-again'`, from `complete`'s tip, no merge step, so its steps count from the rule's first.
 - **Shipped another way** (`ShippedOtherwise`; try **Shipped, carried by a later root** and **Shipped, marked by hand**): the aborted procedure stays as the body, with one line on how the root shipped since.
-- **Asking first** (decided 2026-12-03): **Abort** and **Mark shipped** ask before acting, since neither can be taken back. The card's action row swaps in place for the question, the action and Cancel (Escape cancels). It's `confirm` on `ActionItem`, so any action can use it. **Skip step** acts at once: Retry is beside it, and the failed step's output is right there.
+- **Asking first** (decided 2026-12-03): **Abort** and **Mark shipped** ask before acting, since neither can be taken back, with `window.confirm` (Electron's own message box), the same as deleting from the sidebar. It's `confirm` on `ActionItem`, so any action can use it. **Skip step** acts at once: Retry is beside it, and the failed step's output is right there.
 
 ## 6. Build plan detail
 
@@ -121,10 +121,11 @@ Built 2026-12-03, needs your review. Design in [language.md](language.md#folders
 - **A new root** (`new-endeavor.tsx`) is a draft until its first message: Title and **Publishes as** side by side, then the message box, with no explanation field (the first message is the explanation). Send stays blocked, keeping what you typed, until both are set, and says why on hover. Sending gives it a slug from the title and opens it on **New root, Dialogue starting**.
 - Each root in the sidebar has its pill's icon in its pill's colour; a draft has a pencil.
 - The message box takes `sendBlocked` (on `Endeavor`) for a reason it can't send yet.
+- **Deleting** (decided 2026-12-03): hovering a folder or a draft shows an X at the row's right. It asks first with `window.confirm` (Electron's own message box): "Delete Growth folder? All contents will be moved to the parent." Deleting a folder moves what was in it up to its parent, in the folder's place; anything deeper keeps its own folders. Deleting a draft just drops it (nothing was made), and leaves its page if it was open. Roots have no X: nothing is deleted. It's `remove: { confirm, onRemove }` on a nav item, so any sidebar can offer it.
 
 **Open:**
-- No way to delete a folder or an abandoned draft. A draft probably wants a Discard on its card, and an empty folder a delete on right-click or beside the rename.
-- Drag and drop has no keyboard path yet (move up / down / into with keys), and doesn't auto-scroll a long sidebar.
+- Drag and drop has no keyboard path yet (move up / down / into with keys).
+- Scrolling while dragging in a long sidebar: Chromium (and so Electron) should scroll a scrollable box when a drag nears its edge on its own; not yet tried with a sidebar long enough. If it doesn't, the nav's drag provider scrolls the list itself near its edges.
 - Hot reload can reset the sample tree while the layout survives, so a root made in this session shows by its slug. Dev only.
 
 ## 9. Usage view and endeavor stats

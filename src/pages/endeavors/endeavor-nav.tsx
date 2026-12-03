@@ -4,7 +4,7 @@ import { Button, navLink, navNode, useHeaderBumpCtx, type NavItemData } from '@u
 import type { ProjectRef } from '../../../shared/api-types'
 import { InnerNav } from '../../components/nav/inner-nav'
 import { activityStyle } from '../../components/status-pill'
-import { useRouteProject } from '../../lib/projects'
+import { projectPath, useRouteProject } from '../../lib/projects'
 import { ancestry, endeavorPath } from '../../lib/endeavor-path'
 import { useSampleRules } from '../rules/sample-rules'
 import { isSampleId, SampleWorkPane, sampleRoot } from './sample-endeavor'
@@ -52,7 +52,9 @@ function CreateButtons({ project }: { project: ProjectRef }) {
  * Builds the sidebar tree from the layout's flat list: folders as nodes (in their order), roots
  * and drafts as links, each root with its pill's icon in its pill's colour.
  */
-function layoutItems(entries: SidebarEntry[], parent: string | null, ctx: { project: ProjectRef; openRoot?: string; selected: string | null; renaming: string | null }): NavItemData[] {
+type LayoutCtx = { project: ProjectRef; openRoot?: string; selected: string | null; renaming: string | null; onDraftDeleted: (id: string) => void }
+
+function layoutItems(entries: SidebarEntry[], parent: string | null, ctx: LayoutCtx): NavItemData[] {
   return entries
     .filter((entry) => entry.parent === parent)
     .map((entry) => {
@@ -69,11 +71,25 @@ function layoutItems(entries: SidebarEntry[], parent: string | null, ctx: { proj
             onEdit: () => sampleLayout.startRename(entry.id),
             onRename: (name) => sampleLayout.rename(entry.id, name),
           },
+          remove: {
+            confirm: `Delete ${entry.name} folder? All contents will be moved to the parent.`,
+            onRemove: () => sampleLayout.deleteFolder(entry.id),
+          },
           children: layoutItems(entries, entry.id, ctx),
         })
       const active = ctx.openRoot === entry.id
       if (entry.kind === 'draft')
-        return navLink({ id: entry.id, link: endeavorPath(ctx.project, entry.id), label: entry.title || 'Untitled', icon: <PenLine />, active })
+        return navLink({
+          id: entry.id,
+          link: endeavorPath(ctx.project, entry.id),
+          label: entry.title || 'Untitled',
+          icon: <PenLine />,
+          active,
+          remove: {
+            confirm: `Delete the ${entry.title || 'Untitled'} draft? It was never created, so nothing else changes.`,
+            onRemove: () => ctx.onDraftDeleted(entry.id),
+          },
+        })
       const root = sampleRoot(entry.id)
       const style = root ? activityStyle(root.activity) : undefined
       const Icon = style?.icon
@@ -95,6 +111,7 @@ function layoutItems(entries: SidebarEntry[], parent: string | null, ctx: { proj
  */
 export function EndeavorNav() {
   const project = useRouteProject()
+  const navigate = useNavigate()
   const { endeavorId } = useParams()
   const { entries, selected, renaming } = useSampleLayout()
   const openRoot = endeavorId ? ancestry(endeavorId)[0] : undefined
@@ -102,7 +119,12 @@ export function EndeavorNav() {
   if (project === undefined) return null
   if (project === null) return <Navigate to="/endeavors" replace />
 
-  const navItems = layoutItems(entries, null, { project, openRoot, selected, renaming })
+  // Deleting the draft that's open leaves its page for the project's empty one
+  const onDraftDeleted = (id: string) => {
+    sampleLayout.deleteDraft(id)
+    if (openRoot === id) navigate(projectPath(project), { replace: true })
+  }
+  const navItems = layoutItems(entries, null, { project, openRoot, selected, renaming, onDraftDeleted })
 
   return (
     <InnerNav

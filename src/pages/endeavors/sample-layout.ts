@@ -85,6 +85,24 @@ export const sampleLayout = {
     add({ id, parent: state.selected, kind: 'draft', title: '', publish })
     return id
   },
+  /**
+   * Deletes a folder. What was in it moves up to the folder's parent, in its place and in its
+   * order; anything deeper keeps its own folders.
+   */
+  deleteFolder: (id: string) => {
+    const folder = state.entries.find((entry) => entry.id === id)
+    if (folder?.kind !== 'folder') return
+    const children = state.entries.filter((entry) => entry.parent === id).map((entry) => ({ ...entry, parent: folder.parent }))
+    const rest = state.entries.filter((entry) => entry.parent !== id)
+    const at = rest.indexOf(folder)
+    set({
+      entries: [...rest.slice(0, at), ...children, ...rest.slice(at + 1)],
+      selected: state.selected === id ? null : state.selected,
+      renaming: state.renaming === id ? null : state.renaming,
+    })
+  },
+  /** Throws a draft away: nothing was made on disk, so it just goes. */
+  deleteDraft: (id: string) => set({ entries: state.entries.filter((entry) => entry.id !== id) }),
   editDraft: (id: string, edit: Partial<Pick<DraftEntry, 'title' | 'publish'>>) =>
     set({ entries: state.entries.map((entry) => (entry.id === id && entry.kind === 'draft' ? { ...entry, ...edit } : entry)) }),
   /**
