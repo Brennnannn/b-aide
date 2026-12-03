@@ -10,6 +10,9 @@ import { projectPath } from '../../lib/projects'
 import { PaneLayout } from '../../components/pane-layout/pane-layout'
 import { SignOffBody, type SignOff } from '../../components/endeavor/sign-off'
 import { CheckRunsView, RunFailureView, formatElapsed } from '../../components/endeavor/run-states'
+import { ProcedureBody } from '../../components/endeavor/procedure'
+import type { Procedure } from '../../../shared/api-types'
+import { procedureAborted, procedureConfirm, procedureRunning, procedureShipLater, procedureShipped, procedureStopped } from './sample-procedure'
 import { signOffFixing, signOffOverridden, signOffPreparing, signOffReady, signOffShipLater } from './sample-sign-off'
 
 // TEMPORARY: sample data for designing the endeavor card, one entry per situation it has to
@@ -26,6 +29,8 @@ type Sample = {
   run?: RunStats
   /** The account's usage limit is hit, so the map header says when it resets. */
   usageLimit?: boolean
+  /** No message box: after Sign off, there's no one to write to. */
+  noInput?: boolean
 }
 
 const run: RunStats = { calls: 14, contextTokens: 48_200, costUsd: 0.41, turns: 14, maxTurns: 30 }
@@ -208,23 +213,47 @@ const samples: Sample[] = [
     actions: ['Stop'],
     run: { ...run, turns: 9, maxTurns: 50, calls: 9, contextTokens: 22_000, costUsd: 0.18 },
   },
-  {
-    label: 'Publishing, confirm step',
-    activity: { stage: 'publishing', state: 'built', acting: false },
-    body: (
-      <>
-        <Line>✓ Push complete to origin</Line>
-        <Line>Confirm: deploy to production?</Line>
-      </>
-    ),
-    actions: ['Continue', 'Abort'],
-  },
+  procedureSample('Publishing, running step', { stage: 'publishing', state: 'signed-off', acting: true, publish: { at: 'running', step: 3 } }, procedureRunning, []),
+  procedureSample('Publishing, confirm step', { stage: 'publishing', state: 'signed-off', acting: false, publish: { at: 'confirm', step: 4 } }, procedureConfirm, ['Continue', 'Abort']),
+  procedureSample('Publishing, failed step', { stage: 'publishing', state: 'signed-off', acting: false, halt: 'failed', publish: { at: 'stopped', step: 2 } }, procedureStopped, ['Retry step', 'Skip step', 'Abort']),
+  procedureSample('Signed off, aborted', { stage: null, state: 'signed-off', acting: false, publish: { at: 'aborted' } }, procedureAborted, []),
+  procedureSample('Signed off, Ship later', { stage: null, state: 'signed-off', acting: false, publish: { at: 'ship-later' } }, procedureShipLater, []),
+  procedureSample('Shipped', { stage: null, state: 'shipped', acting: false }, procedureShipped, []),
   signOffSample('Sign-off, ready', { stage: 'sign-off', state: 'built', acting: false }, signOffReady, true),
   signOffSample('Sign-off, ship later', { stage: 'sign-off', state: 'built', acting: false }, signOffShipLater, true),
   signOffSample('Sign-off, preparing', { stage: 'sign-off', state: 'built', acting: true }, signOffPreparing, false),
   signOffSample('Sign-off, overridden failure', { stage: 'sign-off', state: 'built', acting: false }, signOffOverridden, true),
   signOffSample('Sign-off, fix task running', { stage: 'building', state: 'built', acting: true }, signOffFixing, false),
 ]
+
+/**
+ * A publish procedure sample: its body is the procedure, its actions the step's controls, and
+ * there's no message box. Stop on a running step marks it failed, as code would.
+ */
+function procedureSample(label: string, activity: EndeavorActivity, make: () => Procedure, actions: string[]): Sample {
+  return { label, activity, body: <SampleProcedure key={label} make={make} />, actions, noInput: true }
+}
+
+function SampleProcedure({ make }: { make: () => Procedure }) {
+  const [procedure, setProcedure] = useState(make)
+  const stop = () =>
+    setProcedure((p) => ({
+      ...p,
+      steps: p.steps.map((s) =>
+        s.status === 'running'
+          ? {
+              ...s,
+              status: 'failed',
+              seconds: Math.round((Date.now() - (s.startedAt ?? Date.now())) / 1000),
+              failure: 'Stopped by you.',
+              output: 'Creating pull request for dev into prod in acme/checkout',
+              outputPath: '~/.b-aide/publish/publish.7/step-3.log',
+            }
+          : s,
+      ),
+    }))
+  return <ProcedureBody procedure={procedure} onStop={stop} onOpenOutput={(path) => console.info('Open', path)} />
+}
 
 /**
  * A sign-off page sample: its body is the sign-off view, Sign off is the action when it's
@@ -436,7 +465,7 @@ export function SampleWorkPane({ project, status, id }: SampleWorkPaneProps) {
                 : { ...action, onClick: () => {} },
             )}
             queued={queued}
-            onSend={onSend}
+            onSend={sample.noInput ? undefined : onSend}
             placeholder={sample.placeholder}
             run={sample.run}
           >

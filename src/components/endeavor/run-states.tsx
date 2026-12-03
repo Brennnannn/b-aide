@@ -3,7 +3,7 @@ import { CheckCircle2, CircleDashed, Loader2, Square, TriangleAlert, XCircle } f
 import type { CheckRun, RunFailure } from '../../../shared/api-types'
 
 /** The time now, refreshed every `ms`, for elapsed timers. */
-function useNow(ms = 1000) {
+export function useNow(ms = 1000) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), ms)

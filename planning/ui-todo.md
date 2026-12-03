@@ -87,7 +87,15 @@ Built 2026-12-03, needs your review. Pick a **Building** situation from the samp
 
 ## 5. Publish steps
 
-After Sign off is pressed, this replaces the sign-off page as the root card's body (decided 2026-11-27), so Sign off doesn't look available again. The procedure's step list with progress, the merge shown done as step 1. A running `run` step shows elapsed time and **Stop**. A failed step shows its last ~40 lines, a link to the full output, and **Retry step** / **Skip step** / **Abort**. Only the `confirm` step (**Continue**) has a sample now. Also needs the pill for each place a procedure can be (publishing, waiting for you, stopped at step N, aborted, Ship later) and the move to the Complete folder once it ships ([language.md](language.md#concepts)).
+Built 2026-12-03, needs your review. Open the root (Checkout) and pick a **Publishing** or **Signed off** situation, or **Shipped**, from the sample picker. Types in `shared/api-types.ts` (`Procedure`, `ProcedureStep`, `PublishPlace`), the view in `src/components/endeavor/procedure.tsx`, samples in `src/pages/endeavors/sample-procedure.ts`.
+
+- **The body** replaces the sign-off page once Sign off is pressed: what it runs ("Signed off, publishing as Feature", the rule's description), the start commit, steps done, and what finishing ships. Then the steps in order, the merge first and marked as B-aide's.
+- **Steps:** a running `run` step counts up with **Stop**; a waiting `confirm` has a hand and a note that nothing is locked while it waits; a failed step shows why (exit code, or "complete moved while this step ran"), its last lines and **Full output**; a skipped one is struck through; after an abort, the steps never reached say "not run".
+- **Actions** are the card's: **Continue** / **Abort** at a confirm, **Retry step** / **Skip step** / **Abort** after a failure, none while a step runs (Stop is on its row). There's no message box after Sign off: nobody to write to. The card drops its footer when it has nothing in it.
+- **Pills,** by `activity.publish`: Publishing (spinner, yellow), Confirm step N (hand, red), Stopped at step N (warning, red), Aborted (red: it still needs publishing), Ship later (green: your choice, nothing waits on you), Shipped (green check). `signed-off` and `shipped` are new node states, the root's two endings.
+- **Shipped:** one line saying when, and that the root has moved to Complete.
+
+**Open:** Abort and Skip step act at once. Either could ask first, since an abort can't be undone and a skipped step may be one a later step relies on.
 
 ## 5b. The project's Publish control
 

@@ -37,7 +37,10 @@ type EndeavorProps = {
   actions?: ActionItem[]
   /** Full only: messages sent while the agent was acting, waiting to go once it finishes. */
   queued?: string[]
-  /** Full only: called with the trimmed text. Always allowed; while the agent acts, the caller queues it. */
+  /**
+   * Full only: called with the trimmed text. Always allowed; while the agent acts, the caller
+   * queues it. Omit for no message box, where there's no one to write to (a publish procedure).
+   */
   onSend?: (text: string) => void
   placeholder?: string
   /** Full only: figures for the agent that's running, shown on a muted line under the input. */
@@ -201,20 +204,23 @@ export function Endeavor(props: EndeavorProps) {
 
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">{children}</div>
 
-      <div className="flex flex-col gap-2 px-4 pt-3 pb-2 border-t border-trim">
-        {queued && queued.length > 0 && (
-          <ul className="flex flex-col gap-1">
-            {queued.map((text, idx) => (
-              <li key={idx} className="text-sm text-text-muted truncate">
-                <span className="font-medium">Queued:</span> {text}
-              </li>
-            ))}
-          </ul>
-        )}
-        {actions && <Actions actions={actions} className="px-1" />}
-        <MessageInput onSend={onSend ?? (() => {})} placeholder={placeholder} />
-        <RunLine run={run} />
-      </div>
+      {/* No footer when there's nothing to do or watch (a shipped root) */}
+      {Boolean(onSend || run || actions?.length || queued?.length) && (
+        <div className="flex flex-col gap-2 px-4 pt-3 pb-2 border-t border-trim">
+          {queued && queued.length > 0 && (
+            <ul className="flex flex-col gap-1">
+              {queued.map((text, idx) => (
+                <li key={idx} className="text-sm text-text-muted truncate">
+                  <span className="font-medium">Queued:</span> {text}
+                </li>
+              ))}
+            </ul>
+          )}
+          {actions && <Actions actions={actions} className="px-1" />}
+          {onSend && <MessageInput onSend={onSend} placeholder={placeholder} />}
+          <RunLine run={run} />
+        </div>
+      )}
     </Card>
   )
 }

@@ -1,6 +1,6 @@
-import { Check, Clock, Hammer, LoaderCircle, MessageCircle, PenLine, Send, Signature, Summary, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { Check, Clock, Hammer, Hand, LoaderCircle, MessageCircle, PenLine, Send, Signature, Summary, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { TagFull } from '@ui'
-import type { EndeavorActivity, EndeavorStage, NodeState } from '../../shared/api-types'
+import type { EndeavorActivity, EndeavorStage, NodeState, PublishPlace } from '../../shared/api-types'
 
 /**
  * The endeavor palette, locked to Tailwind 500/600 shades. The stages walk backwards round the
@@ -48,6 +48,21 @@ export const STATE_STYLES: Record<NodeState, StateStyle> = {
   reopened: { label: 'Reopened', name: 'Reopened', color: ENDEAVOR_COLORS.idle, icon: MessageCircle, describe: 'Reopened, back in Dialogue' },
   built: { label: 'Built', name: 'Built', color: ENDEAVOR_COLORS.complete, icon: Check, describe: 'Built' },
   stale: { label: 'Stale', name: 'Stale', color: ENDEAVOR_COLORS.idle, icon: MessageCircle, describe: 'Stale, its Answer changed since the build' },
+  // The root's two ending states: signed off waits in publish's colour, shipped is complete
+  'signed-off': { label: 'Signed off', name: 'Signed off', color: ENDEAVOR_COLORS.publishing, icon: Signature, describe: 'Signed off, not shipped yet' },
+  shipped: { label: 'Shipped', name: 'Shipped', color: ENDEAVOR_COLORS.complete, icon: Check, describe: 'Shipped' },
+}
+
+/**
+ * What a signed-off root's pill says, by where its procedure is: the procedure's place in
+ * place of the stage's label, so the Working list tells them apart.
+ */
+const PUBLISH_LABELS: Record<PublishPlace['at'], (step?: number) => string> = {
+  running: () => 'Publishing',
+  confirm: (step) => (step ? `Confirm step ${step}` : 'Confirm'),
+  stopped: (step) => (step ? `Stopped at step ${step}` : 'Stopped'),
+  aborted: () => 'Aborted',
+  'ship-later': () => 'Ship later',
 }
 
 /**
@@ -71,8 +86,10 @@ export const PROGRESS_LABELS: Record<Progress, string> = {
   'needs-work': 'awaiting action',
 }
 
-export function activityProgress({ stage, state, acting }: EndeavorActivity): Progress {
+export function activityProgress({ stage, state, acting, publish }: EndeavorActivity): Progress {
   if (acting) return 'working'
+  // Ship later was your choice, so nothing waits on you; an aborted procedure still does
+  if (state === 'shipped' || publish?.at === 'ship-later') return 'complete'
   return !stage && state === 'built' ? 'complete' : 'needs-work'
 }
 
@@ -141,8 +158,9 @@ export function describeActivity(activity: EndeavorActivity, progress: Progress,
 }
 
 /** The label, colour and icon shown for an endeavor's activity: its stage if one is under way, else its node state. */
-export function activityStyle({ stage, state }: Pick<EndeavorActivity, 'stage' | 'state'>): ActivityStyle {
-  return stage ? STAGE_STYLES[stage] : STATE_STYLES[state]
+export function activityStyle({ stage, state, publish }: Pick<EndeavorActivity, 'stage' | 'state' | 'publish'>): ActivityStyle {
+  const style = stage ? STAGE_STYLES[stage] : STATE_STYLES[state]
+  return publish ? { ...style, label: PUBLISH_LABELS[publish.at](publish.step) } : style
 }
 
 /**
@@ -161,7 +179,9 @@ export function StatusPill({ activity }: { activity: EndeavorActivity }) {
   const { label, color } = activityStyle(activity)
   return (
     <TagFull text={label} color={color}>
-      {activity.halt === 'failed' ? (
+      {activity.publish?.at === 'confirm' ? (
+        <Hand className="ml-1.5 h-3.5 w-3.5" aria-label="Waiting for you" />
+      ) : activity.halt === 'failed' ? (
         <TriangleAlert className="ml-1.5 h-3.5 w-3.5" aria-label="Failed" />
       ) : activity.halt === 'paused' ? (
         <Clock className="ml-1.5 h-3.5 w-3.5" aria-label="Paused on the usage limit" />
