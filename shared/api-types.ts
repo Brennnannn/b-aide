@@ -22,6 +22,9 @@ export type Status = {
 
 export type ProjectRef = { dir: string; name: string }
 
+/** What Set up did: started a repository or not, and the `Instantiate B-aide` commit (`null` when nothing was missing). */
+export type SetUpResult = { initialized: boolean; commit: string | null; branch: string; status: Status }
+
 /** One of the checks a folder must pass before it can be set up (planning/language.md, Setting up a repo). */
 export type ProjectCheck = {
   id: 'repo' | 'git-version' | 'no-b-aide-branches'
@@ -34,6 +37,10 @@ export type ProjectCheck = {
 /** What B-aide reads from a project folder to set it up. All of it read-only. */
 export type ProjectInspection = {
   dir: string
+  /** The folder isn't a git repository: Set up runs `git init` on `main` and commits what's there first. */
+  willInit: boolean
+  /** The setup command committed in `b-aide/settings.json` on the complete branch; `''` when none. */
+  committedSetupCommand: string
   /** Local branches, and the one checked out (`null` when detached or there's no commit). */
   branches: string[]
   currentBranch: string | null
@@ -51,7 +58,7 @@ export type ProjectInspection = {
  * One row of a project's endeavor sidebar (planning/language.md, Folders): a folder you made, or
  * a root endeavor. The whole layout is a flat list in display order, each entry naming its
  * parent folder (`null` at the top level). It's kept in `layout.json` on the project's own
- * `b-aide/layout` branch, so it syncs through the remote without a commit on `complete`, and a
+ * `b-aide/_layout` branch, so it syncs through the remote without a commit on `complete`, and a
  * move only rewrites that file: no endeavor file ever moves. A root's title comes from its file.
  */
 export type LayoutEntry = { id: string; parent: string | null } & ({ kind: 'folder'; name: string } | { kind: 'endeavor' })
@@ -293,4 +300,55 @@ export type EndeavorCost = {
   nodesBelow: number
   byAgent: { agent: string; runs: number; turns: number; costUsd: number }[]
   byTask: { id: string; label: string; runs: number; submits: number; reviewRounds: number; escalations: number; costUsd: number }[]
+}
+
+/**
+ * What `/api/events` says changed, so the app refetches it: a project's sidebar (roots, layout,
+ * drafts), or one root endeavor (any node in it, its Dialogues, its runs).
+ */
+export type AppEvent = { type: 'project'; project: string } | { type: 'endeavor'; project: string; root: string }
+
+/** One turn of a Dialogue as its file holds it: who spoke, their text, and a Claude turn's Findings. */
+export type DialogueTurn = { who: 'you' | 'claude' | 'code'; name: string; text: string; findings?: string }
+
+/** A publish rule as the new-root picker lists it. */
+export type PublishRuleRef = { name: string; description: string }
+
+/** A new root before its first message: this machine only (planning/language.md, A new root). */
+export type DraftEntry = { id: string; parent: string | null; kind: 'draft'; title: string; publish: string }
+
+/** A root as the sidebar shows it. */
+export type RootSummary = { id: string; title: string; summary: string; activity: EndeavorActivity; worktree: { path: string; port: number } | null }
+
+/** A project's sidebar: the layout, its roots, this machine's drafts, and the publish kinds to pick from. */
+export type ProjectEndeavors = { layout: LayoutEntry[]; roots: RootSummary[]; drafts: DraftEntry[]; publishRules: PublishRuleRef[] }
+
+/** A node in the tree map or a child card. */
+export type NodeSummary = { id: string; parentId: string | null; title: string; summary: string; activity: EndeavorActivity }
+
+/** A failed or halted run's last word, for the card. */
+export type RunView = { stats: RunStats; halt?: RunHalt; failure?: RunFailure; agent: string; startedAt: string }
+
+/** Everything the work pane shows for one endeavor. */
+export type EndeavorView = {
+  id: string
+  root: string
+  title: string
+  explanation: string
+  answer: string | null
+  dependsOn: { id: string; title: string }[]
+  activity: EndeavorActivity
+  /** Root first, this node's parent last. */
+  ancestors: { id: string; title: string }[]
+  /** Every node of its root, for the tree map and the child cards. */
+  nodes: NodeSummary[]
+  /** Its Dialogue's turns, or `null` when it has none. */
+  dialogue: DialogueTurn[] | null
+  run: RunView | null
+  /** Messages you sent while its agent was running, delivered when it finishes its turn. */
+  queued: string[]
+  /** Root only: its publish kind. */
+  publish?: string
+  /** The root's endeavor worktree, for the terminal and file links. */
+  worktree: { path: string; port: number } | null
 }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import { FormField } from "./form-fields";
 import { useFormFull } from "./form-wrapper";
 import { Button } from "../ui/button";
@@ -59,9 +59,16 @@ export function FormArray<TItem extends object>({
     const items = getFormField(fieldName) as TItem[] | undefined;
     const normalizedItems = Array.isArray(items) ? items : [];
 
+    // Strict mode runs this twice against the same empty list; the ref keeps it to one fill
+    const filling = useRef(false);
     useEffect(() => {
         if (minimumItems < 1) return;
-        if (normalizedItems.length >= minimumItems) return;
+        if (normalizedItems.length >= minimumItems) {
+            filling.current = false;
+            return;
+        }
+        if (filling.current) return;
+        filling.current = true;
 
         for (let i = normalizedItems.length; i < minimumItems; i++) {
             insertArrayItem(fieldName, createItem());

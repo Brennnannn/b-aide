@@ -54,16 +54,16 @@ An aborted root ships by **Publish again** on its card, by riding along with a l
 Decided 2026-12-03. A project's sidebar is **folders you make, and root endeavors in them**, arranged as you like: folders nest, and anything moves by dragging.
 
 - **A layout file, not file moves.** The arrangement lives in one file, `layout.json`: a flat list in display order of every folder (its ID and name) and every root (its ID), each naming its parent folder. Moving a root or a folder rewrites only this file: no endeavor file moves, so no root's branch is touched.
-- **Its own branch.** `layout.json` is committed to the project's `b-aide/layout` branch, which holds nothing else and is never merged. Code commits a move there without checking it out (git's plumbing writes the tree and commit directly) and pushes it, and fetches it when the project opens, so the layout follows you across machines. It's never on `complete`, so arranging folders is never something a publish procedure ships. Two machines' moves merge per entry; the later one wins on the same entry.
+- **Its own branch.** `layout.json` is committed to the project's `b-aide/_layout` branch, which holds nothing else and is never merged. Code commits a move there without checking it out (git's plumbing writes the tree and commit directly) and pushes it, and fetches it when the project opens, so the layout follows you across machines. It's never on `complete`, so arranging folders is never something a publish procedure ships. Two machines' moves merge per entry; the later one wins on the same entry.
 - **New things go into the selected folder** (the highlighted one, the folder last clicked; clicking it again deselects it), or the top level. **+ Folder** adds "New folder" with its name ready to edit; double-click a folder's name to rename it. **+ Endeavor** opens a [new root](#a-new-root).
 - **Deleting:** a folder or a draft shows an X on hover, and asks first (`window.confirm`, Electron's own message box). A deleted folder's contents move up to its parent, in its place. A root can't be deleted (nothing is), only moved.
 - A root missing from `layout.json` (made on another machine before its layout synced, say) shows at the top level.
 
 ### A new root
 
-Decided 2026-12-03. **+ Endeavor** opens a draft: **Title** and **Publishes as** (one of the project's publish rules, defaulting to the first) side by side, then the message box. There's no explanation field: your first message is the explanation, and sending it starts the Dialogue. Send waits until both fields are set. A draft lives only in B-aide's own state on that machine, listed as "Untitled" (or its title) where it was made. **Sending creates the root:** its slug comes from the title (made unique among the project's roots, never renamed after, since every file name starts with it), code creates its file and endeavor branch, and its Dialogue session starts on your message.
+Decided 2026-12-03. **+ Endeavor** opens a draft: **Title** and **Publishes as** (one of the project's publish rules, defaulting to the first) side by side, then the message box. There's no explanation field: your first message is the explanation, and sending it starts the Dialogue. Send waits until both fields are set. A draft lives only in B-aide's own state on that machine, listed as "Untitled" (or its title) where it was made. **Sending creates the root:** its slug comes from the title (lowercase letters, digits and dashes, made unique among the project's roots, never renamed after, since every file name starts with it), code creates its file and endeavor branch, and its Dialogue session starts on your message. **Your message is both** (decided 2026-12-03): the root's explanation, and your opening turn in its dialogue file, so the Dialogue reads whole; finalizing rewrites the explanation.
 
-Runtime state that the structure can't show either (which agent is working on a node, whether it's blocked) belongs in B-aide's own task state, not in these files.
+Runtime state that the structure can't show either (which agent is working on a node, whether it's blocked) belongs in B-aide's own task state, not in these files. **Where that state lives** (decided 2026-12-03): one `state.json` per project, in `~/.b-aide/projects/<project key>/`, written whole and atomically (a temp file, then a rename), so it survives a restart and can be read or fixed by hand. Task runs, procedures, rule suggestions, drafts and each session's record (its ID, last call time and context size) are in it.
 
 ## Where files live
 
@@ -235,15 +235,19 @@ Decided 2026-11-27. When an agent mentions a file, it links it: a markdown link 
 ## Git
 
 ```
-complete                          ← you sign off on merges into this branch
-└─ b-aide/checkout            ← one branch per root endeavor
-   ├─ b-aide/checkout/4f1a2   ← one branch + worktree per build task
-   └─ b-aide/checkout/e81d4
+complete                                ← you sign off on merges into this branch
+└─ b-aide/checkout                      ← one branch per root endeavor: its ID
+   ├─ b-aide/checkout.4f1a2.build.1     ← one branch + worktree per build or fix task: its ID
+   └─ b-aide/checkout.fix.1
+b-aide/_layout                          ← B-aide's own branches start with _
+b-aide/_rule.3
 ```
+
+**Branch names are IDs** (decided 2026-12-03; was `b-aide/<root>/<segment>`, which git refuses: `refs/heads/b-aide/checkout` is a file, so `b-aide/checkout/4f1a2` can't be created beside it). An endeavor's branch is `b-aide/<root id>` and a task's is `b-aide/<task id>`; root slugs have no dots, so the two never collide. B-aide's own branches (the [layout](#folders), the legislator's) start with `_`, which a slug never contains, so no root name is ever reserved and a new kind of branch can't clash with an existing root.
 
 - **`complete`** is the branch you point B-aide at when setting up a repo: a role, not a branch name (decided 2026-11-19). You pick an existing branch, by default the project folder's current one; it may be `main`, or `dev` where `dev` holds the latest working build and a publish rule carries it on to `prod`. A root endeavor merges into it only when you sign off. See [Setting up a repo](#setting-up-a-repo) for what follows when your own folder has it checked out.
 - **Endeavor branch:** created when the root endeavor is created, so planning commits have a home that isn't `complete`. Dialogue sessions run in that branch's worktree.
-- **Task branches:** one per build task, branched from the endeavor branch, each in its own worktree under a short path (for example `~/.b-aide/wt/<id>`, for MAX_PATH).
+- **Task branches:** one per build task, branched from the endeavor branch, each in its own worktree under a short path, `~/.b-aide/wt/<project key>/<id>` (for MAX_PATH; the project key is a short hash of the project folder, since two projects can both have a root `checkout`).
 - **Authorship** (order decided 2026-11-19): every commit B-aide makes, planning and build alike, is authored by you (the repo's configured git identity) and pushed with your credentials. Co-author trailers follow, in order: the agent that did the work (the model, such as Claude Opus 5.5, or whichever agent is attached in future), then B-aide. A commit code makes with no agent's work in it (a sign-off, `Instantiate B-aide`, bringing a publish step's commits into `complete`) names B-aide alone.
 
   ```

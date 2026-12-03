@@ -7,7 +7,7 @@
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "node electron/build.mjs && electron . --dev",
-    "dev:web": "vite",
+    "dev:web": "node electron/build.mjs && vite",
     "build": "tsc -b && vite build && node electron/build.mjs",
     "start": "electron .",
     "preview": "vite preview",

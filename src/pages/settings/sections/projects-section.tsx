@@ -65,12 +65,6 @@ function useProjectInspection(dir: string, complete: string) {
   return { inspection, loading, error, recheck: () => setNonce((n) => n + 1) }
 }
 
-/**
- * TEMPORARY: Set up registers the folder with B-aide but doesn't write the scaffolding commit yet,
- * so the folders "set up" this run are remembered here. Remove once Set up commits.
- */
-const sampleSetUp = new Set<string>()
-
 /** One project's fields, inside its FormArray item. */
 function ProjectFields({ surface }: { surface: SettingsSurface }) {
   const path = useArrayFieldPath()
@@ -100,7 +94,7 @@ function ProjectFields({ surface }: { surface: SettingsSurface }) {
   }
 
   const branch = project.completeBranch || inspection?.currentBranch || ''
-  const isSetUp = Boolean(inspection?.setUp || (inspection && sampleSetUp.has(`${inspection.dir}|${branch}`)))
+  const isSetUp = Boolean(inspection?.setUp)
   const checksPass = Boolean(inspection?.checks.every((check) => check.ok))
 
   const setUp = async () => {
@@ -108,8 +102,11 @@ function ProjectFields({ surface }: { surface: SettingsSurface }) {
     setSettingUp(true)
     setSetUpError(null)
     try {
-      setStatus(await api.setProject(inspection.dir))
-      sampleSetUp.add(`${inspection.dir}|${branch}`)
+      const result = await api.setUpProject(inspection.dir, project.completeBranch, project.setupCommand)
+      setStatus(result.status)
+      // A folder that wasn't a repository is now one, on main
+      if (result.initialized) setFormField(path('completeBranch'), '')
+      recheck()
     } catch (err) {
       setSetUpError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -128,7 +125,7 @@ function ProjectFields({ surface }: { surface: SettingsSurface }) {
       </div>
 
       {!project.path.trim() ? (
-        <Hint>Pick the folder of a git repository. B-aide works in it on branches of its own.</Hint>
+        <Hint>Pick the project's folder. B-aide works in it on branches of its own, and starts a git repository there if it isn't one.</Hint>
       ) : error ? (
         <Hint tone="error">{error}</Hint>
       ) : loading || !inspection ? (
@@ -159,10 +156,14 @@ function ProjectFields({ surface }: { surface: SettingsSurface }) {
                   {isSetUp ? (
                     // Set up: the command lives in the repo, so an edit is a draft you commit, not a setting that saves as you type
                     <CommittedSetupCommand
-                      committed={project.setupCommand}
+                      committed={inspection.committedSetupCommand}
                       branch={branch}
                       inspection={inspection}
-                      onCommit={(command) => setFormField(path('setupCommand'), command)}
+                      onCommit={async (command) => {
+                        await api.commitSetupCommand(inspection.dir, branch, command)
+                        setFormField(path('setupCommand'), command)
+                        recheck()
+                      }}
                     />
                   ) : (
                     <>
@@ -204,7 +205,7 @@ function ProjectFields({ surface }: { surface: SettingsSurface }) {
                 Set up on <code className="font-mono">{branch}</code>
               </p>
             ) : (
-              <SetUpBox branch={branch} editedCommand={project.setupCommand.trim() !== ''} settingUp={settingUp} error={setUpError} onSetUp={setUp} />
+              <SetUpBox branch={branch} willInit={inspection.willInit} editedCommand={project.setupCommand.trim() !== ''} settingUp={settingUp} error={setUpError} onSetUp={setUp} />
             ))}
         </>
       )}
@@ -251,12 +252,14 @@ const SETUP_INFO = "Runs in every worktree B-aide makes, so agents can use the p
  * the one project setting in the repo, `b-aide/settings.json` on the complete branch, so an edit
  * doesn't save as you type like the rest of Settings: it's a draft, and **Commit** writes it as one
  * commit on that branch (as you, like Set up's). **Discard** puts back what's committed. Clearing
- * it commits the suggestion back (the file loses the command). TEMPORARY: Commit only updates
- * B-aide's saved settings; nothing is written to the repo yet.
+ * it commits the suggestion back (the file loses the command).
  */
-function CommittedSetupCommand({ committed, branch, inspection, onCommit }: { committed: string; branch: string; inspection: ProjectInspection; onCommit: (command: string) => void }) {
+function CommittedSetupCommand({ committed, branch, inspection, onCommit }: { committed: string; branch: string; inspection: ProjectInspection; onCommit: (command: string) => Promise<void> }) {
   const [draft, setDraft] = useState(committed)
   const [justCommitted, setJustCommitted] = useState(false)
+  const [committing, setCommitting] = useState(false)
+  const [commitError, setCommitError] = useState<string | null>(null)
+  useEffect(() => setDraft(committed), [committed])
   const changed = draft.trim() !== committed.trim()
   return (
     <>
@@ -283,9 +286,18 @@ function CommittedSetupCommand({ committed, branch, inspection, onCommit }: { co
           <Button
             scheme="primary"
             className="px-2.5 py-1 text-xs"
-            onClick={() => {
-              onCommit(draft.trim())
-              setJustCommitted(true)
+            disabled={committing}
+            onClick={async () => {
+              setCommitting(true)
+              setCommitError(null)
+              try {
+                await onCommit(draft.trim())
+                setJustCommitted(true)
+              } catch (err) {
+                setCommitError(err instanceof Error ? err.message : String(err))
+              } finally {
+                setCommitting(false)
+              }
             }}
           >
             Commit
@@ -293,6 +305,7 @@ function CommittedSetupCommand({ committed, branch, inspection, onCommit }: { co
           <Button className="px-2.5 py-1 text-xs" onClick={() => setDraft(committed)}>
             Discard
           </Button>
+          {commitError && <Hint tone="error">{commitError}</Hint>}
         </div>
       ) : justCommitted ? (
         <p className="flex flex-row items-center gap-1.5 px-2 text-xs text-success">
@@ -346,10 +359,16 @@ function EnvFiles({ files }: { files: string[] }) {
 }
 
 /** What Set up will commit, and the button. */
-function SetUpBox({ branch, editedCommand, settingUp, error, onSetUp }: { branch: string; editedCommand: boolean; settingUp: boolean; error: string | null; onSetUp: () => void }) {
+function SetUpBox({ branch, willInit, editedCommand, settingUp, error, onSetUp }: { branch: string; willInit: boolean; editedCommand: boolean; settingUp: boolean; error: string | null; onSetUp: () => void }) {
   const files = ['b-aide/README.md', 'b-aide/rules/publish/feature/SKILL.md', ...(editedCommand ? ['b-aide/settings.json'] : [])]
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-trim p-3">
+      {willInit && (
+        <p className="text-sm">
+          This folder isn't a git repository yet. Set up runs <code className="font-mono">git init</code> on <code className="font-mono">main</code> (local only, no remote) and commits what the folder holds as{' '}
+          <span className="font-medium">Initial files</span>, respecting any <code className="font-mono">.gitignore</code>. Then:
+        </p>
+      )}
       <p className="text-sm">
         Set up commits <span className="font-medium">Instantiate B-aide</span> to <code className="font-mono">{branch}</code>, adding:
       </p>

@@ -1,4 +1,5 @@
-import type { ProjectInspection, Status } from '../../shared/api-types'
+import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status } from '../../shared/api-types'
+import type { Settings } from '../../shared/settings'
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -21,5 +22,25 @@ export const api = {
   /** Reads what setting up a folder needs (read-only). `complete` defaults to the checked-out branch. */
   inspectProject: (dir: string, complete?: string) =>
     request<ProjectInspection>('GET', `/api/project/inspect?${new URLSearchParams({ dir, ...(complete ? { complete } : {}) })}`),
+  /** Saved settings: only what differs from the defaults. */
+  settings: () => request<Partial<Settings>>('GET', '/api/settings'),
+  saveSettings: (settings: Partial<Settings>) => request<{ saved: boolean }>('PUT', '/api/settings', settings),
+  /** Set up: git init if needed, then the `Instantiate B-aide` commit on the complete branch. */
+  setUpProject: (dir: string, complete: string, setupCommand: string) => request<SetUpResult>('POST', '/api/project/setup', { dir, complete, setupCommand }),
+  /** Commits an edited setup command to `b-aide/settings.json` on the complete branch; `''` goes back to the suggestion. */
+  commitSetupCommand: (dir: string, complete: string, setupCommand: string) =>
+    request<{ commit: string | null }>('POST', '/api/project/setup-command', { dir, complete, setupCommand }),
+  /** A project's sidebar: layout, roots, this machine's drafts and its publish rules. */
+  endeavors: (project: string) => request<ProjectEndeavors>('GET', `/api/endeavors?${new URLSearchParams({ project })}`),
+  saveLayout: (project: string, layout: LayoutEntry[]) => request<{ saved: boolean }>('PUT', '/api/endeavors/layout', { project, layout }),
+  saveDrafts: (project: string, drafts: DraftEntry[]) => request<{ saved: boolean }>('PUT', '/api/endeavors/drafts', { project, drafts }),
+  /** Sends a draft's first message: creates the root and starts its Dialogue. */
+  createRoot: (project: string, draft: DraftEntry, message: string) => request<{ id: string }>('POST', '/api/endeavors/create', { project, draft, message }),
+  endeavor: (project: string, id: string) => request<EndeavorView>('GET', `/api/endeavor?${new URLSearchParams({ project, id })}`),
+  /** Your message in the node's Dialogue (queued while its session runs). */
+  sendMessage: (project: string, id: string, text: string) => request<{ ok: boolean }>('POST', '/api/endeavor/message', { project, id, text }),
+  finalize: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/finalize', { project, id }),
+  retry: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/retry', { project, id }),
+  stop: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/stop', { project, id }),
   pickFolder: () => request<{ dir: string | null }>('POST', '/api/project/pick'),
 }

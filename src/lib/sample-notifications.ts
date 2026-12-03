@@ -4,8 +4,8 @@ import { useNotifications, type EndeavorNotification } from '../components/notif
 import { endeavorPath } from './endeavor-path'
 import { useStatus } from './status-context'
 
-// TEMPORARY: sample notifications for designing the tray and its history, on the sample tree in
-// src/pages/endeavors/sample-endeavor.tsx. Delete once notifications fire when a node moves to
+// TEMPORARY: sample notifications for designing the tray and its history, on the (now deleted)
+// sample tree. Delete once notifications fire when a node moves to
 // awaiting action.
 
 /** One per kind of wait, on nodes of the sample tree. */

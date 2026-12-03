@@ -47,7 +47,7 @@ Built 2026-11-25, needs your review. Setup is a column of three Settings section
 
 ## 2. Sign-off page
 
-Built 2026-11-25, needs your review. [agents.md](agents.md#publish-the-sign-off-page). It's the body of the root endeavor's full card (`src/components/endeavor/sign-off.tsx`), so it works like every other stage: **Sign off** is the card's action (left out while it's unavailable), and the message box is **Request fix**, since that's you describing what's wrong in your own words. To try it: open the root (Checkout) and pick a **Sign-off** situation from the sample picker: ready, preparing, overridden failure, fix task running. Sample data is in `src/pages/endeavors/sample-sign-off.ts`.
+Built 2026-11-25, needs your review. [agents.md](agents.md#publish-the-sign-off-page). It's the body of the root endeavor's full card (`src/components/endeavor/sign-off.tsx`), so it works like every other stage: **Sign off** is the card's action (left out while it's unavailable), and the message box is **Request fix**, since that's you describing what's wrong in your own words. Its sample situations (ready, preparing, overridden failure, fix task running) were deleted with the sample endeavor. (2026-12-03: the sample endeavor and its picker are deleted, so this view shows again once the stage runs for real.)
 
 Top to bottom:
 
@@ -87,7 +87,7 @@ Built 2026-12-03, needs your review. Pick a **Building** situation from the samp
 
 ## 5. Publish steps
 
-Built 2026-12-03, needs your review. Open the root (Checkout) and pick a **Publishing** or **Signed off** situation, or **Shipped**, from the sample picker. Types in `shared/api-types.ts` (`Procedure`, `ProcedureStep`, `PublishPlace`), the view in `src/components/endeavor/procedure.tsx`, samples in `src/pages/endeavors/sample-procedure.ts`.
+Built 2026-12-03, needs your review. Types in `shared/api-types.ts` (`Procedure`, `ProcedureStep`, `PublishPlace`), the view in `src/components/endeavor/procedure.tsx`. (2026-12-03: the sample endeavor and its picker are deleted, so this view shows again once the stage runs for real.)
 
 - **The body** replaces the sign-off page once Sign off is pressed: what it runs ("Signed off, publishing as Feature", the rule's description), the start commit, steps done, and what finishing ships. Then the steps in order, the merge first and marked as B-aide's.
 - **Steps:** a running `run` step counts up with **Stop**; a waiting `confirm` has a hand and a note that nothing is locked while it waits; a failed step shows why (exit code, or "complete moved while this step ran"), its last lines and **Full output**; a skipped one is struck through; after an abort, the steps never reached say "not run".
@@ -105,7 +105,7 @@ Built 2026-12-03, needs your review. Open the root (Checkout) and pick a **Publi
 
 ## 6. Build plan detail
 
-Built 2026-12-03, needs your review. [agents.md](agents.md#scoping-session-the-plan-file). The plan is the card's body from the moment it's submitted until the build finishes (`src/components/endeavor/build-plan.tsx`). Types in `shared/api-types.ts` (`BuildPlan`, `PlanTask`, `TaskRun`, `PlanVersion`), samples in `src/pages/endeavors/sample-plan.ts`. To try it: open Refunds and pick **Scoping, plan submitted** or **plan revised**, or one of the three **Building, plan** situations.
+Built 2026-12-03, needs your review. [agents.md](agents.md#scoping-session-the-plan-file). The plan is the card's body from the moment it's submitted until the build finishes (`src/components/endeavor/build-plan.tsx`). Types in `shared/api-types.ts` (`BuildPlan`, `PlanTask`, `TaskRun`, `PlanVersion`). (2026-12-03: the sample endeavor and its picker are deleted, so this view shows again once the stage runs for real.)
 
 - **Waiting for Build plan:** what it is (3 tasks, 6 nodes), the **Approach**, the latest revision round open (your feedback, Claude's response, the changes list), the **Order**, then one collapsed row per task. A row's summary works as the file's table row: Task 1 · what it builds · file count · rules. Opening it shows Builds (linked), Files, Rules · tools, After, Goal, Reuse, Done and Other tasks build. Older rounds sit collapsed under **Versions** at the end.
 - **What changed** (decided 2026-12-03): a task the latest round touched gets a "changed" tag ("new" for an added task), and each changed field a bar beside it.
@@ -136,7 +136,7 @@ Built 2026-12-03, needs your review. Try it on **Building, plan (checks, merged,
 
 ## 8. Folders and creating a root endeavor
 
-Built 2026-12-03, needs your review. Design in [language.md](language.md#folders). The Planned / Working / Complete groups are gone: the project's sidebar is your folders and roots, nested, arranged by dragging. URLs are `/endeavors/<project>/<id>`. Sample layout (temporary, in memory, `src/pages/endeavors/sample-layout.ts`): Payments (Checkout, Gift cards), Growth (Onboarding tour, Experiments › Order search), Dark mode.
+Built 2026-12-03, needs your review. Design in [language.md](language.md#folders). The Planned / Working / Complete groups are gone: the project's sidebar is your folders and roots, nested, arranged by dragging. URLs are `/endeavors/<project>/<id>`. Now real: the layout lives on `b-aide/_layout`, drafts in this machine's state (`src/pages/endeavors/project-store.ts`).
 
 - **Optional drag and drop on any `InnerNav`** (`src/components/nav/nav-drag.tsx`; `NavMove`, `resolveNavDrop` and `applyNavMove` in `@ui`, `src/ui/Nav/nav-move.ts`). It's opt-in twice over: a nav drags only when given `onMove`, and only items with an `id`. The nav reports a move (`{ id, parentId, index }`) and the caller applies it, so it holds no data of its own. Drops go before or after a row, into a node (its middle half), or to the end of the top level (the space below the list). A node never goes inside itself, and a closed node opens when a drag rests on it. Uses the browser's own drag events, no library. Rail mode doesn't drag.
 - **Nav items gained** `id`, `active` (highlight), `rename` (edit the label in place: double-click starts, Enter or leaving saves, Escape cancels) and, on a node, `onClick` alongside its toggle. A node shows its own icon after its chevron, and opens when a child is being renamed.
@@ -153,7 +153,7 @@ Built 2026-12-03, needs your review. Design in [language.md](language.md#folders
 
 ## 9. Usage view and endeavor stats
 
-Built 2026-12-03, needs your review. Design in [agents.md](agents.md#measuring-and-tuning). Sample figures (temporary): `src/pages/settings/sample-usage.ts`, `src/pages/endeavors/sample-cost.ts`, and the two constants in `general-sections.tsx`.
+Built 2026-12-03, needs your review. Design in [agents.md](agents.md#measuring-and-tuning). Sample figures (temporary): `src/pages/settings/sample-usage.ts` and the two constants in `general-sections.tsx`.
 
 - **The Usage view is Settings > Agents** (decided 2026-12-03): no separate view. Each agent's card puts its evidence under the setting it informs, so you read and tune in one place:
   - Under **Model / Effort**: runs since the settings took effect, the median and total cost, the startup context, and the outcomes (succeeded, hit the turn limit, stopped…). Fewer than 10 runs says "too few runs to judge yet", and nothing is flagged.
@@ -174,7 +174,7 @@ Built 2026-12-03, needs your review. Design in [agents.md](agents.md#measuring-a
 Built 2026-12-03, needs your review (`src/components/terminal/`). It replaces the "Try it" button idea (a project start command); see agents.md, the sign-off page's "Not yet".
 
 - **A bottom panel on every page** (decided 2026-12-03), under the work area, VS Code style. Open it with **Ctrl+`** (a keybind in Settings > Keybinds) or by **dragging up from the window's bottom edge**. Drag its top edge to resize; drag it below 80px to close it. The chevron (or Ctrl+` again) hides it; terminals keep running while it's hidden.
-- **No buttons to open one** (decided 2026-12-03): it always lands in the worktree of what you're looking at. That's the open endeavor's worktree (`~/.b-aide/wt/<root>`, with that worktree's `$PORT`), or the project folder on Rules and Settings. It reuses a terminal already in that worktree rather than starting another; **+** starts another there.
+- **No buttons to open one** (decided 2026-12-03): it always lands in the worktree of what you're looking at. That's the open endeavor's worktree (`~/.b-aide/wt/<project key>/<root>`, with that worktree's `$PORT`), or the project folder on Rules and Settings. It reuses a terminal already in that worktree rather than starting another; **+** starts another there.
 - **Tabs, one per terminal**, named for the worktree ("Checkout · endeavor"), each with an X.
 - **Unused terminals close when you leave the page** (decided 2026-12-03): one you haven't typed in shows its name in italics, like an editor's preview tab. Leaving the page it was opened on closes it. Once you've run a command it stays until you close its tab.
 - The notification tray moves up above the panel (the panel sets `--terminal-height`).

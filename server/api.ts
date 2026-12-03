@@ -3,9 +3,19 @@ import path from 'node:path'
 import type { Plugin } from 'vite'
 import type { Status } from '../shared/api-types'
 import { authStatus, cliVersion, findClaudeCli, logout, startLogin } from './claude-cli'
-import { hasEnvFile, isDirectory, readConfig, setProjectDir } from './config'
+import { hasEnvFile, isDirectory, readConfig, readSettings, setProjectDir, writeSettings } from './config'
+import type { Settings } from '../shared/settings'
 import { pickFolder } from './pick-folder'
 import { inspectProject } from './project-inspect'
+import { commitSetupCommand, setUpProject } from './setup-project'
+import type { DraftEntry, LayoutEntry } from '../shared/api-types'
+import { handleAgentRoute, stopRun } from './agents/sessions'
+import { noteApiOrigin } from './agents/launch'
+import { dialogueFinalize, dialogueMessage, dialogueRetry } from './agents/dialogue'
+import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
+import { writeLayout } from './endeavors/store'
+import { emit, streamEvents } from './events'
+import { markInterruptedRuns, updateState } from './state'
 
 function send(res: ServerResponse, status: number, body: unknown) {
   res.statusCode = status
@@ -17,6 +27,16 @@ async function readJson<T>(req: IncomingMessage): Promise<T> {
   const chunks: Buffer[] = []
   for await (const chunk of req) chunks.push(chunk as Buffer)
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as T
+}
+
+/** Every project folder that still exists: the Settings page's projects, then any older ones it doesn't list. */
+function knownProjects(legacy: string[]) {
+  const fromSettings = readSettings().projects.filter((p) => p.path && isDirectory(p.path))
+  const listed = new Set(fromSettings.map((p) => path.resolve(p.path)))
+  return [
+    ...fromSettings.map((p) => ({ dir: p.path, name: path.basename(p.path) })),
+    ...legacy.filter((dir) => isDirectory(dir) && !listed.has(path.resolve(dir))).map((dir) => ({ dir, name: path.basename(dir) })),
+  ]
 }
 
 async function status(): Promise<Status> {
@@ -32,16 +52,81 @@ async function status(): Promise<Status> {
     auth,
     project,
     recentDirs: recentDirs.filter(isDirectory),
-    projects: projects.filter(isDirectory).map((dir) => ({ dir, name: path.basename(dir) })),
+    projects: knownProjects(projects),
     ready: Boolean(auth?.loggedIn && project?.exists),
   }
+}
+
+/** Runs left going when B-aide last stopped become failed runs, the first time a project is read this launch. */
+const opened = new Set<string>()
+function project(dir: string | null | undefined): string {
+  if (!dir || !isDirectory(dir)) throw Object.assign(new Error('Project folder not found'), { status: 400 })
+  if (!opened.has(dir)) {
+    opened.add(dir)
+    markInterruptedRuns(dir)
+  }
+  return dir
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost')
   const route = `${req.method} ${url.pathname}`
+  noteApiOrigin(req.headers.host)
+
+  if (await handleAgentRoute(req, res, url.pathname, () => readJson(req))) return
 
   switch (route) {
+    case 'GET /api/events':
+      return streamEvents(res)
+
+    case 'GET /api/endeavors':
+      return send(res, 200, await projectEndeavors(project(url.searchParams.get('project'))))
+
+    case 'PUT /api/endeavors/layout': {
+      const body = await readJson<{ project?: string; layout?: LayoutEntry[] }>(req)
+      const dir = project(body.project)
+      await writeLayout(dir, body.layout ?? [])
+      emit({ type: 'project', project: dir })
+      return send(res, 200, { saved: true })
+    }
+
+    case 'PUT /api/endeavors/drafts': {
+      const body = await readJson<{ project?: string; drafts?: DraftEntry[] }>(req)
+      const dir = project(body.project)
+      updateState(dir, (state) => void (state.drafts = (body.drafts ?? []).map(({ id, parent, title, publish }) => ({ id, parent, title, publish }))))
+      return send(res, 200, { saved: true })
+    }
+
+    case 'POST /api/endeavors/create': {
+      const body = await readJson<{ project?: string; draft?: DraftEntry; message?: string }>(req)
+      const dir = project(body.project)
+      if (!body.draft || !body.message?.trim()) return send(res, 400, { error: 'A draft and a message are needed.' })
+      const id = await createRoot(dir, body.draft, body.message)
+      // The Dialogue starts on the message, which is already the opening turn
+      void dialogueMessage(dir, id, body.message, true).catch((error: unknown) => console.error('Dialogue failed to start', error))
+      return send(res, 200, { id })
+    }
+
+    case 'GET /api/endeavor': {
+      const view = await endeavorView(project(url.searchParams.get('project')), url.searchParams.get('id') ?? '')
+      return view ? send(res, 200, view) : send(res, 404, { error: 'No endeavor with that ID.' })
+    }
+
+    case 'POST /api/endeavor/message':
+    case 'POST /api/endeavor/finalize':
+    case 'POST /api/endeavor/retry':
+    case 'POST /api/endeavor/stop': {
+      const body = await readJson<{ project?: string; id?: string; text?: string }>(req)
+      const dir = project(body.project)
+      const id = body.id ?? ''
+      const action = url.pathname.split('/').pop()
+      if (action === 'message') await dialogueMessage(dir, id, body.text ?? '')
+      else if (action === 'finalize') await dialogueFinalize(dir, id)
+      else if (action === 'retry') await dialogueRetry(dir, id)
+      else stopRun(dir, id)
+      return send(res, 200, { ok: true })
+    }
+
     case 'GET /api/status':
       return send(res, 200, await status())
 
@@ -72,6 +157,28 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       return send(res, 200, await inspectProject(dir, url.searchParams.get('complete') ?? undefined))
     }
 
+    case 'GET /api/settings':
+      return send(res, 200, readConfig().settings ?? {})
+
+    case 'PUT /api/settings': {
+      writeSettings(await readJson<Partial<Settings>>(req))
+      return send(res, 200, { saved: true })
+    }
+
+    case 'POST /api/project/setup': {
+      const { dir, complete, setupCommand } = await readJson<{ dir?: string; complete?: string; setupCommand?: string }>(req)
+      if (!dir || !isDirectory(dir)) return send(res, 400, { error: 'Folder not found' })
+      const result = await setUpProject(dir, complete || undefined, setupCommand ?? '')
+      setProjectDir(dir)
+      return send(res, 200, { ...result, status: await status() })
+    }
+
+    case 'POST /api/project/setup-command': {
+      const { dir, complete, setupCommand } = await readJson<{ dir?: string; complete?: string; setupCommand?: string }>(req)
+      if (!dir || !isDirectory(dir) || !complete) return send(res, 400, { error: 'Folder or branch missing' })
+      return send(res, 200, { commit: await commitSetupCommand(dir, complete, setupCommand ?? '') })
+    }
+
     case 'POST /api/project/pick':
       return send(res, 200, { dir: await pickFolder(readConfig().projectDir) })
 
@@ -88,7 +195,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 export function apiMiddleware(req: IncomingMessage, res: ServerResponse, next: () => void) {
   if (!req.url?.startsWith('/api/')) return next()
   handle(req, res).catch((error: unknown) =>
-    send(res, 500, { error: error instanceof Error ? error.message : String(error) }),
+    send(res, (error as { status?: number }).status ?? 500, { error: error instanceof Error ? error.message : String(error) }),
   )
 }
 

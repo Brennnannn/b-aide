@@ -1,0 +1,243 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import type { DialogueTurn, LayoutEntry } from '../../shared/api-types'
+import { projectSettings } from '../config'
+import { advance, commitMessage, commitTree, git, gitMaybe, lines, revParse, showFile } from '../git'
+import { readState, updateState } from '../state'
+import { computeLayout, dialogueFileName, fileName, layoutFromFiles, parentOf, parseTree, renderTree, rootOf, type Tree } from './format'
+
+/**
+ * Where a project's endeavors are and how they're read and written: each root's files under
+ * `b-aide/endeavors/<root>/`, read from its endeavor worktree when there is one (Dialogues and
+ * finalized-but-uncommitted children are on disk there), otherwise from its branch, otherwise
+ * from `complete` once it's signed off.
+ */
+
+export const ENDEAVORS_DIR = 'b-aide/endeavors'
+export const endeavorBranch = (root: string) => `b-aide/${root}`
+export const LAYOUT_BRANCH = 'b-aide/_layout'
+const ZERO = '0000000000000000000000000000000000000000'
+
+/** The project's complete branch: the one picked in Settings, or the folder's checked-out branch. */
+export async function completeBranch(dir: string): Promise<string> {
+  const picked = projectSettings(dir)?.completeBranch
+  if (picked) return picked
+  const current = await gitMaybe(dir, ['branch', '--show-current'])
+  if (!current) throw new Error('No complete branch: pick one in Settings > Projects.')
+  return current
+}
+
+const rootFolder = (root: string) => `${ENDEAVORS_DIR}/${root}`
+
+/** The endeavor worktree's folder for a root, if B-aide made one and it's still there. */
+export function endeavorWorktree(dir: string, root: string): string | null {
+  const record = readState(dir).worktrees[root]
+  return record && existsSync(record.path) ? record.path : null
+}
+
+/** Every root endeavor: those with an endeavor branch, and those already on `complete`. */
+export async function listRoots(dir: string): Promise<string[]> {
+  const branches = lines(await gitMaybe(dir, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/b-aide/']))
+    .map((b) => b.slice('b-aide/'.length))
+    .filter((name) => /^[a-z0-9][a-z0-9-]*$/.test(name))
+  const complete = await completeBranch(dir)
+  const signedOff = lines(await gitMaybe(dir, ['ls-tree', '--name-only', `${complete}:${ENDEAVORS_DIR}`]))
+  return [...new Set([...branches, ...signedOff])]
+}
+
+/** Where a root's files are read from: a folder on disk, or a commit. */
+type Source = { kind: 'folder'; path: string } | { kind: 'commit'; rev: string }
+
+async function sourceFor(dir: string, root: string): Promise<Source | null> {
+  const worktree = endeavorWorktree(dir, root)
+  if (worktree) return { kind: 'folder', path: path.join(worktree, rootFolder(root)) }
+  if (await revParse(dir, endeavorBranch(root))) return { kind: 'commit', rev: endeavorBranch(root) }
+  const complete = await completeBranch(dir)
+  if (await gitMaybe(dir, ['cat-file', '-e', `${complete}:${rootFolder(root)}`]) !== null) return { kind: 'commit', rev: complete }
+  return null
+}
+
+/** Every file of a root (name → content), dialogue and plan files included. */
+export async function readRootFiles(dir: string, root: string): Promise<Record<string, string>> {
+  const source = await sourceFor(dir, root)
+  if (!source) return {}
+  if (source.kind === 'folder') {
+    if (!existsSync(source.path)) return {}
+    return Object.fromEntries(readdirSync(source.path).filter((f) => f.endsWith('.md')).map((f) => [f, readFileSync(path.join(source.path, f), 'utf8')]))
+  }
+  const names = lines(await gitMaybe(dir, ['ls-tree', '--name-only', `${source.rev}:${rootFolder(root)}`]))
+  const files: Record<string, string> = {}
+  for (const name of names) files[name] = (await showFile(dir, source.rev, `${rootFolder(root)}/${name}`)) ?? ''
+  return files
+}
+
+export async function loadTree(dir: string, root: string) {
+  return parseTree(root, await readRootFiles(dir, root))
+}
+
+/** Marks files B-aide wrote in a worktree and hasn't committed, so a hand-edit check leaves them out. */
+function notePending(dir: string, worktree: string, files: string[], add: boolean) {
+  updateState(dir, (state) => {
+    const current = new Set(state.pending[worktree] ?? [])
+    for (const f of files) add ? current.add(f) : current.delete(f)
+    state.pending[worktree] = [...current]
+  })
+}
+
+/**
+ * Writes a root's tree into its endeavor worktree, with code deciding the split from the files
+ * there now. Files that are no longer split out are removed. Returns the repo-relative paths it
+ * changed, which stay uncommitted until B-aide commits them (a finalize).
+ */
+export function writeTree(dir: string, tree: Tree): string[] {
+  const worktree = endeavorWorktree(dir, tree.rootId)
+  if (!worktree) throw new Error(`${tree.rootId} has no endeavor worktree.`)
+  const folder = path.join(worktree, rootFolder(tree.rootId))
+  mkdirSync(folder, { recursive: true })
+  const existing = readdirSync(folder).filter((f) => f.endsWith('.md'))
+  const layout = computeLayout(tree, layoutFromFiles(existing))
+  const files = renderTree(tree, layout)
+  const changed: string[] = []
+  for (const [name, content] of Object.entries(files)) {
+    const target = path.join(folder, name)
+    if (existsSync(target) && readFileSync(target, 'utf8') === content) continue
+    writeFileSync(target, content)
+    changed.push(`${rootFolder(tree.rootId)}/${name}`)
+  }
+  for (const name of existing) {
+    if (name.endsWith('.dialogue.md') || name.endsWith('.build.md') || name in files) continue
+    rmSync(path.join(folder, name))
+    changed.push(`${rootFolder(tree.rootId)}/${name}`)
+  }
+  notePending(dir, worktree, changed, true)
+  return changed
+}
+
+// ---- Dialogues ----
+
+const TURN = /^\*\*([^*\n]+):\*\*\s?/
+const FINDINGS = /<details><summary>Findings<\/summary>\s*([\s\S]*?)\s*<\/details>\s*$/
+
+/** The name your turns carry: the project's git identity. */
+export async function yourName(dir: string) {
+  return (await gitMaybe(dir, ['config', 'user.name'])) || 'You'
+}
+
+/** A Dialogue's turns, parsed from its file; `null` when there's no Dialogue. */
+export function parseDialogue(text: string | undefined): DialogueTurn[] | null {
+  if (text === undefined) return null
+  const turns: DialogueTurn[] = []
+  for (const line of text.split(/\r?\n/)) {
+    const start = line.match(TURN)
+    if (start) {
+      const name = start[1]!.trim()
+      turns.push({ who: name === 'Claude' ? 'claude' : name === 'B-aide' ? 'code' : 'you', name, text: line.slice(start[0].length) })
+    } else if (turns.length) turns[turns.length - 1]!.text += `\n${line}`
+  }
+  for (const turn of turns) {
+    turn.text = turn.text.trim()
+    const findings = turn.text.match(FINDINGS)
+    if (findings) {
+      turn.findings = findings[1]!.trim()
+      turn.text = turn.text.slice(0, findings.index).trim()
+    }
+  }
+  return turns
+}
+
+export function renderTurn(turn: Pick<DialogueTurn, 'name' | 'text' | 'findings'>) {
+  const findings = turn.findings?.trim() ? `\n\n<details><summary>Findings</summary>\n\n${turn.findings.trim()}\n\n</details>` : ''
+  return `**${turn.name}:** ${turn.text.trim()}${findings}`
+}
+
+/** The path of a node's dialogue file in its endeavor worktree. */
+export function dialoguePath(dir: string, id: string) {
+  const root = rootOf(id)
+  const worktree = endeavorWorktree(dir, root)
+  if (!worktree) throw new Error(`${root} has no endeavor worktree.`)
+  return { worktree, file: path.join(worktree, rootFolder(root), dialogueFileName(id)), rel: `${rootFolder(root)}/${dialogueFileName(id)}` }
+}
+
+/** Appends a turn to a node's Dialogue, opening the file (with its link up to the node) if needed. */
+export function appendTurn(dir: string, tree: Tree, id: string, turn: Pick<DialogueTurn, 'name' | 'text' | 'findings'>) {
+  const { worktree, file, rel } = dialoguePath(dir, id)
+  const node = tree.nodes.get(id)
+  const existing = existsSync(file) ? readFileSync(file, 'utf8').replace(/\s+$/, '') : `↑ [${node?.title ?? id}](${fileName(id)})`
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, `${existing}\n\n${renderTurn(turn)}\n`)
+  notePending(dir, worktree, [rel], true)
+}
+
+// ---- Commits on the endeavor branch ----
+
+/**
+ * **Record** in the endeavor worktree: commits exactly `files` (repo-relative; deletions
+ * included) on the endeavor branch, as you, with B-aide's trailers. Planning commits are the
+ * only commits made there, and only code makes them.
+ */
+export async function commitInEndeavor(dir: string, root: string, files: string[], message: string): Promise<string | null> {
+  const worktree = endeavorWorktree(dir, root)
+  if (!worktree || !files.length) return null
+  await git(worktree, ['add', '--all', '--', ...files])
+  if ((await gitMaybe(worktree, ['diff', '--cached', '--quiet'])) !== null) return null
+  await git(worktree, ['commit', '--quiet', '-F', '-', '--', ...files], { input: message })
+  notePending(dir, worktree, files, false)
+  return git(worktree, ['rev-parse', 'HEAD'])
+}
+
+// ---- The sidebar layout (planning/language.md, Folders) ----
+
+/** `layout.json` from the `b-aide/_layout` branch; empty when there isn't one yet. */
+export async function readLayout(dir: string): Promise<LayoutEntry[]> {
+  const text = await showFile(dir, LAYOUT_BRANCH, 'layout.json')
+  if (!text) return []
+  try {
+    return JSON.parse(text) as LayoutEntry[]
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Commits a new `layout.json` to `b-aide/_layout` without checking it out: the branch holds
+ * nothing else and is never merged. Creates the branch on the first move.
+ */
+export async function writeLayout(dir: string, entries: LayoutEntry[]) {
+  const content = JSON.stringify(entries, null, 2) + '\n'
+  const message = commitMessage('Arrange endeavors')
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const tip = await revParse(dir, LAYOUT_BRANCH)
+    let commit: string | null
+    if (tip) commit = await commitTree(dir, tip, [{ path: 'layout.json', content }], message)
+    else {
+      const blob = await git(dir, ['hash-object', '-w', '--stdin'], { input: content })
+      const tree = await git(dir, ['mktree'], { input: `100644 blob ${blob}\tlayout.json\n` })
+      commit = await git(dir, ['commit-tree', tree, '-F', '-'], { input: message })
+    }
+    if (!commit) return
+    try {
+      await advance(dir, LAYOUT_BRANCH, tip ?? ZERO, commit)
+      return
+    } catch (error) {
+      if (attempt === 1) throw error
+    }
+  }
+}
+
+/** A root's ID is its slug: lowercase letters, digits and dashes from the title, unique among the project's roots. */
+export async function slugFor(dir: string, title: string) {
+  const base =
+    title
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40)
+      .replace(/-+$/, '') || 'endeavor'
+  const taken = new Set(await listRoots(dir))
+  let slug = base
+  for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`
+  return slug
+}
+
+export { parentOf, rootOf }

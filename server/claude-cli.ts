@@ -14,7 +14,7 @@ const exe = isWindows ? 'claude.exe' : 'claude'
  * borrowed auth instead of the CLI's own sign-in. `CLAUDE_CODE_OAUTH_TOKEN` is a user setting
  * (from `claude setup-token`), so it stays.
  */
-function cliEnv(): NodeJS.ProcessEnv {
+export function cliEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) =>

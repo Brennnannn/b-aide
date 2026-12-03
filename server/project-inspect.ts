@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { ProjectCheck, ProjectInspection } from '../shared/api-types'
+import { committedSetupCommand } from './setup-project'
 
 const exec = promisify(execFile)
 
@@ -103,11 +104,10 @@ export async function inspectProject(dir: string, complete?: string): Promise<Pr
   const checks: ProjectCheck[] = [
     {
       id: 'repo',
-      label: !isRepo ? 'Not a git repository' : hasCommit ? 'Git repository with commits' : 'Git repository has no commits yet',
-      ok: hasCommit,
-      fix: !isRepo
-        ? 'Run git init in this folder and commit your files. B-aide leaves that to you.'
-        : 'Commit your existing files first. B-aide leaves that to you.',
+      // Any folder (planning/language.md): one that isn't a repository gets git init at Set up
+      label: !isRepo ? 'Not a git repository yet: Set up starts one on main' : hasCommit ? 'Git repository with commits' : 'Git repository has no commits yet',
+      ok: !isRepo || hasCommit,
+      fix: 'Commit your existing files first. Committing work already in a repository is your call.',
     },
     {
       id: 'git-version',
@@ -126,8 +126,10 @@ export async function inspectProject(dir: string, complete?: string): Promise<Pr
 
   return {
     dir,
-    branches,
-    currentBranch: current || null,
+    willInit: !isRepo,
+    committedSetupCommand: setUp && completeBranch ? await committedSetupCommand(dir, completeBranch) : '',
+    branches: isRepo ? branches : ['main'],
+    currentBranch: isRepo ? current || null : 'main',
     lockfiles,
     suggestedSetupCommand: lockfiles
       .map((file) => suggestFor(dir, file))

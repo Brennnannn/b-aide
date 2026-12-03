@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { DialogueTurn, EndeavorView, ProjectRef } from '../../../shared/api-types'
+import { Endeavor } from '../../components/endeavor/endeavor'
+import { EndeavorMapHeader } from '../../components/endeavor/endeavor-map-header'
+import { RunFailureView } from '../../components/endeavor/run-states'
+import { Markdown } from '../../components/markdown'
+import { ExplorerNav } from '../../components/nav/explorer-nav'
+import { PaneLayout } from '../../components/pane-layout/pane-layout'
+import { activityStyle, ENDEAVOR_COLORS, progressWithChildren, rollUpProgress } from '../../components/status-pill'
+import type { TreeMapNode } from '../../components/tree-map/tree-map'
+import type { ActionItem } from '../../components/actions'
+import { api } from '../../lib/api'
+import { useAppEvents } from '../../lib/app-events'
+import { endeavorPath } from '../../lib/endeavor-path'
+import { projectPath } from '../../lib/projects'
+
+/** One endeavor's view, refetched whenever the API says its root changed. */
+export function useEndeavor(project: ProjectRef, id: string) {
+  const [view, setView] = useState<EndeavorView | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const root = id.split('.')[0]!
+  const load = useCallback(() => {
+    api
+      .endeavor(project.dir, id)
+      .then((next) => {
+        setView(next)
+        setError(null)
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+  }, [project.dir, id])
+  useEffect(() => {
+    setView(null)
+    load()
+  }, [load])
+  useAppEvents((event) => {
+    if (event.type === 'endeavor' && event.project === project.dir && event.root === root) load()
+  })
+  return { view, error, reload: load }
+}
+
+function Turn({ turn }: { turn: DialogueTurn }) {
+  return (
+    <div className="flex flex-col gap-1 pb-3">
+      <div className={`text-sm font-semibold ${turn.who === 'code' ? 'text-text-muted' : ''}`}>{turn.name}</div>
+      <Markdown text={turn.text} className={turn.who === 'code' ? 'text-text-muted' : ''} />
+      {turn.findings && (
+        <details className="mt-1 rounded-md border border-trim px-2 py-1 text-sm">
+          <summary className="cursor-pointer text-text-muted">Findings</summary>
+          <Markdown text={turn.findings} className="pt-1" />
+        </details>
+      )}
+    </div>
+  )
+}
+
+/** The card's body: what the node is, its Answer, then its Dialogue. */
+function Body({ view }: { view: EndeavorView }) {
+  const opening = view.dialogue?.[0]
+  // A new root's explanation is its first message, which is also the Dialogue's opening turn: show it once
+  const explanationIsOpening = Boolean(opening && opening.who === 'you' && opening.text.trim() === view.explanation.trim())
+  return (
+    <div className="flex flex-col gap-3">
+      {view.explanation && !explanationIsOpening && <Markdown text={view.explanation} />}
+      {view.dependsOn.length > 0 && <p className="text-sm text-text-muted">Depends on: {view.dependsOn.map((d) => d.title).join(', ')}</p>}
+      {view.answer !== null && (
+        <div className="flex flex-col gap-1 rounded-lg border border-trim p-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">Answer</div>
+          <Markdown text={view.answer || '(empty)'} />
+        </div>
+      )}
+      {view.dialogue && view.dialogue.length > 0 && (
+        <div className="flex flex-col pt-1">
+          {view.dialogue.map((turn, i) => (
+            <Turn key={i} turn={turn} />
+          ))}
+        </div>
+      )}
+      {view.run?.halt === 'failed' && view.run.failure && <RunFailureView agent={view.run.agent[0]!.toUpperCase() + view.run.agent.slice(1)} failure={view.run.failure} />}
+    </div>
+  )
+}
+
+/**
+ * The work pane for one endeavor, read from the project: the full card (its Dialogue while it
+ * has one, its Answer once solved) with the stage's actions and the message box, its children as
+ * cards, and the tree map of its root.
+ */
+export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
+  const { view, error } = useEndeavor(project, id)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  if (error && !view) return <div className="p-4 text-text-muted">{error}</div>
+  if (!view) return null
+
+  const link = (target: string) => endeavorPath(project, target)
+  const progress = rollUpProgress(view.nodes)
+  const children = view.nodes.filter((n) => n.parentId === id)
+  const childCount = (nodeId: string) => {
+    const kids = view.nodes.filter((n) => n.parentId === nodeId)
+    return { complete: kids.filter((k) => progress.get(k.id) === 'complete').length, total: kids.length }
+  }
+  const act = (label: string, run: () => Promise<unknown>) => async () => {
+    setBusy(label)
+    setActionError(null)
+    try {
+      await run()
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const { activity } = view
+  const color = activityStyle(activity).color
+  const muted = 'var(--color-text-muted)'
+  const dialogueOpen = view.dialogue !== null
+  const actions: ActionItem[] = activity.acting
+    ? [{ label: 'Stop', color: muted, onClick: act('Stop', () => api.stop(project.dir, id)) }]
+    : view.run?.halt === 'failed'
+      ? [{ label: 'Retry', color, onClick: act('Retry', () => api.retry(project.dir, id)) }]
+      : dialogueOpen && view.dialogue!.some((t) => t.who === 'claude')
+        ? [{ label: 'Finalize', color, onClick: act('Finalize', () => api.finalize(project.dir, id)) }]
+        : []
+
+  const placeholder = dialogueOpen ? 'Reply' : view.answer !== null || children.length ? 'Write to reopen the Dialogue' : 'Write to start the Dialogue'
+
+  const mapNodes: TreeMapNode[] = view.nodes.map((node) => ({
+    id: node.id,
+    parentId: node.parentId,
+    title: node.title,
+    link: link(node.id),
+    lineColor: progress.get(node.id) === 'complete' ? ENDEAVOR_COLORS.complete : undefined,
+    content: <Endeavor mode="chip" title={node.title} activity={node.activity} progress={progress.get(node.id)} childCount={childCount(node.id)} />,
+  }))
+
+  const parent = view.ancestors[view.ancestors.length - 1]
+  return (
+    <>
+      <ExplorerNav
+        levels={[{ name: project.name, link: projectPath(project) }, ...view.ancestors.map((a) => ({ name: a.title, link: link(a.id) })), { name: view.title, link: link(id) }]}
+        map={{
+          nodes: mapNodes,
+          currentId: id,
+          header: (
+            <EndeavorMapHeader
+              title={view.nodes.find((n) => n.id === view.root)?.title ?? view.root}
+              progress={[...progress.values()]}
+              usageLimit={view.run?.halt === 'paused' && view.run.stats.resumesAt ? { resumesAt: view.run.stats.resumesAt, paused: 1 } : undefined}
+            />
+          ),
+        }}
+      />
+      <PaneLayout
+        mode="main-side"
+        left={
+          <Endeavor
+            mode="full"
+            heroId={id}
+            title={view.title}
+            childCount={childCount(id)}
+            parent={parent ? { title: parent.title, link: link(parent.id) } : undefined}
+            activity={activity}
+            progress={progressWithChildren(
+              activity,
+              children.map((c) => progress.get(c.id)!),
+            )}
+            actions={actions.map((a) => ({ ...a, label: busy === a.label ? `${a.label}…` : a.label }))}
+            queued={view.queued}
+            onSend={(text) => void act('send', () => api.sendMessage(project.dir, id, text))()}
+            placeholder={placeholder}
+            run={activity.acting || view.run?.halt === 'paused' ? view.run?.stats : undefined}
+          >
+            <Body view={view} />
+            {actionError && <p className="text-sm text-error">{actionError}</p>}
+          </Endeavor>
+        }
+        right={children.map((child) => (
+          <Endeavor
+            key={child.id}
+            mode="card"
+            heroId={child.id}
+            title={child.title}
+            summary={child.summary}
+            activity={child.activity}
+            progress={progress.get(child.id)}
+            childCount={childCount(child.id)}
+            link={link(child.id)}
+          />
+        ))}
+      />
+    </>
+  )
+}

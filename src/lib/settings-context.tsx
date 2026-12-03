@@ -1,12 +1,15 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { keysFromEvent, withDefaults, type KeybindAction, type Settings } from '../pages/settings/settings-model'
+import { keysFromEvent, pruneDefaults, withDefaults, type KeybindAction, type Settings } from '../pages/settings/settings-model'
+import { api } from './api'
 
 /**
- * TEMPORARY: settings live in localStorage until the local API stores them in
- * `~/.b-aide/config.json` (planning/settings.md, Storage). Never holds secrets: API keys aren't
- * kept by the front end at all, only their last four characters.
+ * Settings live in `~/.b-aide/config.json`, through the local API (planning/settings.md,
+ * Storage), as only what differs from the defaults. localStorage keeps a copy so the first
+ * render has the right theme before the API answers. Never holds secrets: API keys aren't kept
+ * by the front end at all, only their last four characters.
  */
 const STORAGE_KEY = 'b-aide.settings'
+const SAVE_DELAY_MS = 400
 
 function loadSettings(): Settings {
   try {
@@ -42,9 +45,28 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [revision, setRevision] = useState(0)
 
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  // The saved settings win over the local copy; settings saved here before they moved to the
+  // config file are carried over the first time
+  useEffect(() => {
+    api
+      .settings()
+      .then((saved) => {
+        if (Object.keys(saved).length === 0 && localStorage.getItem(STORAGE_KEY)) return void api.saveSettings(pruneDefaults(loadSettings()))
+        const next = withDefaults(saved)
+        setSettings(next)
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+        setRevision((r) => r + 1)
+      })
+      .catch(() => {})
+  }, [])
+
   const saveSettings = (next: Settings) => {
     setSettings(next)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => void api.saveSettings(pruneDefaults(next)).catch(() => {}), SAVE_DELAY_MS)
   }
 
   const replaceSettings = (next: Partial<Settings>) => {
