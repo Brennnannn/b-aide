@@ -228,7 +228,7 @@ Commands can use the project's tools (Tailwind's config, the TypeScript compiler
 
 ## Publish rules
 
-Decided 2026-11-19 (design in [agents.md](agents.md#publish)). How the project ships. **One rule is one procedure, one kind of change**; you pick the kind when you create a root endeavor, from the rules' descriptions (or Ship later), and code runs that rule's steps after sign-off. You can also run any of them yourself from the project's **Publish** control, on `complete` as it stands. No agent reads them.
+Decided 2026-11-19 (design in [agents.md](agents.md#publish)). How the project ships. **One rule is one procedure, one kind of change**; you pick the kind when you create a root endeavor, from the rules' descriptions, and code runs that rule's steps straight after sign-off (decided 2026-12-03: publish is the endeavor's, one flow with Sign off; no Ship later, no project Publish control). No agent reads them.
 
 ```markdown
 ---
@@ -243,9 +243,9 @@ steps:
 ---
 ```
 
-- **Every procedure starts from an approved commit** (decided 2026-11-19). Steps run in a publish worktree checked out at the procedure's start commit (the sign-off commit, or `complete`'s tip when you started it from Publish; decided 2026-11-26), and HEAD stays there unless a step moves it. So a rule reads: "HEAD is what was approved; carry it out to the remotes." Remote branches (`dev`, `prod` above) are the project's destinations, named in its steps; B-aide knows none of them, so none can be the starting point. Nothing signed off after you pressed slips into this procedure. Where the worktree comes from, and what happens when a step commits (the last step above), is in [agents.md](agents.md#publish).
+- **Every procedure starts from an approved commit** (decided 2026-11-19). Steps run in a publish worktree checked out at the procedure's start commit (the sign-off commit, or `complete`'s tip when an aborted root is published again), and HEAD stays there unless a step moves it. So a rule reads: "HEAD is what was approved; carry it out to the remotes." Remote branches (`dev`, `prod` above) are the project's destinations, named in its steps; B-aide knows none of them, so none can be the starting point. Nothing signed off after you pressed slips into this procedure. Where the worktree comes from, and what happens when a step commits (the last step above), is in [agents.md](agents.md#publish).
 - **`run`** is a command under the [command contract](#command-contract): exit 0 continues, anything else stops the procedure with its output, and you choose Retry step, Skip step or Abort. No time limit; a Stop control. A step that waits (CI, a deploy propagating) is a slow `run`.
-- **`confirm`** pauses with its text until you press Continue: for what a person does elsewhere. To sign off now and ship later, pick **Ship later** as the kind rather than writing a rule for it.
+- **`confirm`** pauses with its text until you press Continue: for what a person does elsewhere. To sign off now and ship later, start the rule with a `confirm` step ("Ship now?").
 - **The procedure is the project's.** What each kind does is written here, not designed into B-aide.
 - **A step's environment** (decided 2026-11-19): the [command contract](#command-contract), with its publish meanings, plus:
 

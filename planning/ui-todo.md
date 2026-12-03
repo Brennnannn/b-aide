@@ -2,7 +2,7 @@
 
 Draft, 2026-11-23. The UI still to design before the dummy data comes out and the logic goes in. Gathered from [agents.md](agents.md), [rules.md](rules.md), [language.md](language.md) and [settings.md](settings.md), checked against what's built.
 
-**Order:** 1 to 5 first, because they shape the endeavor state types the logic will produce. The rest can be filled in while the logic is built.
+**Order:** 1 to 5 first, because they shape the endeavor state types the logic will produce. Done as of 2026-12-03 (5b was dropped, see item 5). The rest can be filled in while the logic is built.
 
 ## 0. Notifications
 
@@ -47,11 +47,11 @@ Built 2026-11-25, needs your review. Setup is a column of three Settings section
 
 ## 2. Sign-off page
 
-Built 2026-11-25, needs your review. [agents.md](agents.md#publish-the-sign-off-page). It's the body of the root endeavor's full card (`src/components/endeavor/sign-off.tsx`), so it works like every other stage: **Sign off** is the card's action (left out while it's unavailable), and the message box is **Request fix**, since that's you describing what's wrong in your own words. To try it: open the root (Checkout) and pick a **Sign-off** situation from the sample picker: ready, ship later, preparing, overridden failure, fix task running. Sample data is in `src/pages/endeavors/sample-sign-off.ts`.
+Built 2026-11-25, needs your review. [agents.md](agents.md#publish-the-sign-off-page). It's the body of the root endeavor's full card (`src/components/endeavor/sign-off.tsx`), so it works like every other stage: **Sign off** is the card's action (left out while it's unavailable), and the message box is **Request fix**, since that's you describing what's wrong in your own words. To try it: open the root (Checkout) and pick a **Sign-off** situation from the sample picker: ready, ship later (to remove, see below), preparing, overridden failure, fix task running. Sample data is in `src/pages/endeavors/sample-sign-off.ts`.
 
 Top to bottom:
 
-1. **What pressing does:** the root's summary, why Sign off is unavailable when it is (one line with a spinner), then the procedure as one numbered list (revised 2026-11-26), collapsed under "Sign off publishes as Feature · <description>": **Merge into complete** first, marked as B-aide's, then the kind's steps (`run` steps as commands, `confirm` steps as "Confirm: …"). For **Ship later** the list is just the merge, with a note that it waits under Publish. **Also ships** in amber.
+1. **What pressing does:** the root's summary, why Sign off is unavailable when it is (one line with a spinner), then the procedure as one numbered list (revised 2026-11-26), collapsed under "Sign off publishes as Feature · <description>": **Merge into complete** first, marked as B-aide's, then the kind's steps (`run` steps as commands, `confirm` steps as "Confirm: …"). (The Ship later variant, just the merge, goes: Ship later was dropped 2026-12-03.) **Also ships** in amber.
 2. **Worth reviewing** (collapsed, only when something's flagged; revised 2026-11-27): one row per flagged task with its subject, ID and a link to its Dialogue, and why: edits outside its files, an escalation and its outcome, or a fix task (with a wrench).
 3. **Completed Plans** (collapsed): the design tree indented, each node linking to its page (and so its Answer and its Dialogue), then the `b-aide/` changes.
 4. **Deliverables** (collapsed): one row per file with +/−, each opening its diff. The per-task diffs are gone.
@@ -92,14 +92,16 @@ Built 2026-12-03, needs your review. Open the root (Checkout) and pick a **Publi
 - **The body** replaces the sign-off page once Sign off is pressed: what it runs ("Signed off, publishing as Feature", the rule's description), the start commit, steps done, and what finishing ships. Then the steps in order, the merge first and marked as B-aide's.
 - **Steps:** a running `run` step counts up with **Stop**; a waiting `confirm` has a hand and a note that nothing is locked while it waits; a failed step shows why (exit code, or "complete moved while this step ran"), its last lines and **Full output**; a skipped one is struck through; after an abort, the steps never reached say "not run".
 - **Actions** are the card's: **Continue** / **Abort** at a confirm, **Retry step** / **Skip step** / **Abort** after a failure, none while a step runs (Stop is on its row). There's no message box after Sign off: nobody to write to. The card drops its footer when it has nothing in it.
-- **Pills,** by `activity.publish`: Publishing (spinner, yellow), Confirm step N (hand, red), Stopped at step N (warning, red), Aborted (red: it still needs publishing), Ship later (green: your choice, nothing waits on you), Shipped (green check). `signed-off` and `shipped` are new node states, the root's two endings.
+- **Pills,** by `activity.publish`: Publishing (spinner, yellow), Confirm step N (hand, red), Stopped at step N (warning, red), Aborted (red: it still needs publishing), Shipped (green check). The Ship later pill (green) goes, see below. `signed-off` and `shipped` are new node states, the root's two endings.
 - **Shipped:** one line saying when, and that the root has moved to Complete.
 
+**Decided 2026-12-03: publish is the endeavor's, one flow with Sign off** ([agents.md](agents.md#publish)). One root, one sign-off, one procedure. Ship later and the project's Publish control (was 5b) are gone; what's on `complete` and not yet shipped (rule changes, your own commits, an aborted root) rides along with the next procedure, named by the sign-off page's **also ships** line. **To change in code:**
+- Drop the Ship later variants: the `ship-later` place in `PublishPlace` and its pill label and progress case (`status-pill.tsx`), `kind: null` on `Procedure` and its branch in `procedure.tsx`, `procedureShipLater`, `signOffShipLater` and their samples, and `publish: null` on `SignOff` with its Ship later branch in `sign-off.tsx`.
+- `startedBy: 'publish'` becomes the start of a **Publish again** run (from `complete`'s tip, no merge step).
+- Aborted gets **Publish again** and **Mark shipped** as its card's actions, and a line on what Publish again would also carry.
+- The sign-off sample's **also ships** gains a rule change and a hand commit, not only endeavors.
+
 **Open:** Abort and Skip step act at once. Either could ask first, since an abort can't be undone and a skipped step may be one a later step relies on.
-
-## 5b. The project's Publish control
-
-Decided 2026-11-26 ([agents.md](agents.md#publish)): publish acts on `complete`, so besides running after Sign off it can be started from the project. Needs a home (the project page, beside its endeavors) and a page: what's signed off and not yet shipped (Ship later, aborted, and rule changes), the procedures open now with their step progress (shares item 5's step list), and a rule picker with **Publish**, listing that rule's steps before you press.
 
 ## 6. Build plan detail
 
@@ -111,7 +113,7 @@ A suggestion from a review session with **Accept** (starts the legislator) and *
 
 ## 8. Creating a root endeavor
 
-No "new endeavor" flow exists yet. It's where the **Publish kind** is picked (one of the project's publish rules, or **Ship later**), editable on the root until sign-off.
+No "new endeavor" flow exists yet. It's where the **Publish kind** is picked (one of the project's publish rules), editable on the root until sign-off.
 
 ## 9. Usage view and endeavor stats
 

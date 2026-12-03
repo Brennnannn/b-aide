@@ -52,10 +52,10 @@ Nothing is written into the root's file when it ends: that would be a commit on 
 | Folder | Roots in it |
 |---|---|
 | **Planned** | `planned` |
-| **Working** | `working` and not shipped, including signed off and still publishing, waiting at a `confirm`, stopped at a failing step, aborted, or Ship later. Its pill says which |
+| **Working** | `working` and not shipped, including signed off and still publishing, waiting at a `confirm`, stopped at a failing step, or aborted. Its pill says which |
 | **Complete** | shipped |
 
-A Ship later or aborted root moves to Complete by itself once a later procedure ships it. A complete root is read-only, read from `complete`, where its files are; it shows the same pages as any root. **It's never reopened:** a change after sign-off is a new root endeavor. **Nothing is deleted or archived:** every root stays in its folder.
+An aborted root moves to Complete once it ships: by **Publish again** on its card, by riding along with a later root's procedure, or by **Mark shipped** when you shipped it by hand (decided 2026-12-03; Ship later is gone, see [agents.md](agents.md#publish)). A complete root is read-only, read from `complete`, where its files are; it shows the same pages as any root. **It's never reopened:** a change after sign-off is a new root endeavor. **Nothing is deleted or archived:** every root stays in its folder.
 
 Runtime state that the structure can't show either (which agent is working on a node, whether it's blocked) belongs in B-aide's own task state, not in these files.
 
