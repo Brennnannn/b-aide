@@ -1,8 +1,25 @@
 import { useStatus } from '../../lib/status-context'
-import type { Rule, RuleStep } from './rule'
+import type { Rule, RuleFile, RuleStep } from './rule'
 
-const agentic = { kind: 'agentic', model: 'sonnet', effort: 'medium', steps: [] as RuleStep[] } as const
-const mechanical = { kind: 'mechanical', model: 'sonnet', effort: 'medium', instructions: '' } as const
+const agentic = { kind: 'agentic', model: 'sonnet', effort: 'medium', steps: [] as RuleStep[], files: [] as RuleFile[] } as const
+const mechanical = { kind: 'mechanical', model: 'sonnet', effort: 'medium', instructions: '', files: [] as RuleFile[] } as const
+
+export const COLOR_TOKENS_CHECK = String.raw`// Fails on raw colours in the changed UI files: hex, rgb() and Tailwind palette classes.
+import { readFileSync } from 'node:fs'
+
+const files = process.env.B_AIDE_FILES.split('\n').filter((f) => /\.(tsx|css)$/.test(f))
+const raw = /#[0-9a-f]{3,8}\b|rgba?\(|\b(bg|text|border)-(red|blue|green|gray)-\d{2,3}\b/i
+let failed = false
+for (const file of files) {
+  readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+    if (raw.test(line)) {
+      console.log(file + ':' + (i + 1) + ': ' + line.trim())
+      failed = true
+    }
+  })
+}
+process.exit(failed ? 1 : 0)
+`
 
 /** `PROJECT` stands in for the first known project's folder; `null` is a global rule. */
 const PROJECT = '<project>'
@@ -56,6 +73,7 @@ const SAMPLE_RULES: Rule[] = [
     project: PROJECT,
     ...mechanical,
     steps: [{ type: 'run', text: 'node b-aide/rules/review/color-tokens/check.mjs' }],
+    files: [{ path: 'check.mjs', content: COLOR_TOKENS_CHECK }],
   },
   {
     type: 'review',
@@ -75,6 +93,7 @@ const SAMPLE_RULES: Rule[] = [
     effort: 'high',
     instructions: 'Open each changed page at 375px and 1280px wide and check it against the Answer.',
     steps: [],
+    files: [],
   },
   {
     type: 'publish',

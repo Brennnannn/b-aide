@@ -256,7 +256,7 @@ function ChildCount({ count }: { count?: { complete: number; total: number } }) 
  * Full-width message box with the send chevron inset at its right edge. Enter sends,
  * Shift+Enter starts a new line, and the box grows with its text up to a few lines.
  */
-function MessageInput({ onSend, placeholder = 'Message' }: { onSend: (text: string) => void; placeholder?: string }) {
+export function MessageInput({ onSend, placeholder = 'Message' }: { onSend: (text: string) => void; placeholder?: string }) {
   const [text, setText] = useState('')
   const canSend = text.trim().length > 0
 

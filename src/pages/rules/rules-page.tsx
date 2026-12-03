@@ -1,10 +1,11 @@
-import { Search } from 'lucide-react'
+import { Gavel, Search } from 'lucide-react'
 import { useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { Card, Frame, useHeaderBumpCtx } from '@ui'
 import { useStatus } from '../../lib/status-context'
 import type { Rule, RuleScope } from './rule'
 import { isRuleScope, ruleTabs } from './rules-nav'
+import { hasOpenChange } from './sample-rule-changes'
 import { useSampleRules } from './sample-rules'
 
 /**
@@ -69,7 +70,7 @@ function RuleTabPage({ scope, current }: { scope: RuleScope; current: (typeof ru
   )
 }
 
-/** A rule in the grid: its name, where it lives (its project, or Global), and its description. */
+/** A rule in the grid: its name, where it lives (its project, or Global), its description, and a badge while a change to it is open. */
 function RuleCard({ rule }: { rule: Rule }) {
   const { status } = useStatus()
   const where = rule.project === null ? 'Global' : (status?.projects.find((p) => p.dir === rule.project)?.name ?? 'Project')
@@ -84,6 +85,12 @@ function RuleCard({ rule }: { rule: Rule }) {
         </span>
       </div>
       <p className="text-sm text-text-muted line-clamp-3">{rule.description}</p>
+      {hasOpenChange(rule) && (
+        <span className="mt-auto flex w-fit flex-row items-center gap-1.5 rounded-full border border-warning/50 bg-warning/10 px-2 py-0.5 text-xs text-warning">
+          <Gavel className="h-3 w-3" />
+          Open change
+        </span>
+      )}
     </Card>
   )
 }

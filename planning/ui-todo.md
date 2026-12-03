@@ -61,7 +61,18 @@ Everything starts collapsed except the summary, the publishes-as line and the ch
 
 ## 3. Rule-change page
 
-The legislator's page ([agents.md](agents.md#legislator)): the rule folder's diff, the legislator's latest reply, every `try_rule` run (where it ran, exit code, output) with **Stop** on a running one, and an "untried since last change" marker. Controls: **Accept**, a reply box, **Discard**. A note goes beside Accept when a check fails on the current code. After a failed run it shows only **Retry**. Publish rules show their steps with no runs.
+Built 2026-12-03, needs your review. It's the rule's own page in the Rules tab (`src/pages/rules/rule-form-page.tsx`): the form in two thirds, the legislator (`legislator-chat.tsx`) in the last third. Sample data is in `src/pages/rules/sample-rule-changes.ts`, with a scripted legislator. To try it: Review › color-tokens (an escalation, one turn in) or typecheck (fails on the current code); any agentic rule, or **Create New**, to watch an edit land.
+
+- **Both edit.** The legislator's edits land on the form as it makes them, and each changed field flashes. The form and Save lock while it works. Your edits since its last turn show as "You edited: …" above your next message.
+- **Nothing starts on open.** Your first message starts the session. One session per rule.
+- **What changed, by code:** "Changed: …" under each reply; a bar beside every field that differs from the version in effect; a collapsed "Changed from the version in effect" section with before and after.
+- **Tests** are reported in the legislator's replies. An alert beside Save says when a review command's steps or files changed after its last run, and another when the check fails on the current code.
+- **Save / Cancel** are Accept / Discard, returning to `?from=` when given. Leaving without saving discards.
+- **Files:** a rule's scripts show under its steps, collapsed, editable.
+- **Rule cards** get an "Open change" badge.
+- `Alert` is new in `@ui`.
+
+**Not built:** a Stop control for a long `try_rule` run, and Retry after a failed run. Both are designed in agents.md and left out for now.
 
 ## 4. Run states on the endeavor card
 
@@ -100,5 +111,4 @@ Follow-up, noted 2026-11-27; to design. A VS Code-style terminal that pulls up i
 
 ## Docs and code that disagree
 
-- **Rule editing.** `src/pages/rules/rule-form-page.tsx` edits and saves rules directly. The docs say rules change only through the legislator: **New rule** starts it, and changes land through **Accept** on the rule-change page. Either the docs add a direct-edit path, or the form becomes the request that starts the legislator.
 - **The setup route.** The README says setup happens at `/settings`; the code and language.md use `/setup`.
