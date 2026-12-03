@@ -12,6 +12,7 @@ import type { DraftEntry, LayoutEntry } from '../shared/api-types'
 import { handleAgentRoute, stopRun } from './agents/sessions'
 import { noteApiOrigin } from './agents/launch'
 import { dialogueFinalize, dialogueMessage, dialogueRetry } from './agents/dialogue'
+import { buildPlan, hasScopingRun, messageIsFeedback, planBuild, planFeedback, scopingRetry, scopingStop } from './agents/scoping'
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
 import { writeLayout } from './endeavors/store'
 import { emit, streamEvents } from './events'
@@ -115,14 +116,21 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     case 'POST /api/endeavor/message':
     case 'POST /api/endeavor/finalize':
     case 'POST /api/endeavor/retry':
-    case 'POST /api/endeavor/stop': {
+    case 'POST /api/endeavor/stop':
+    case 'POST /api/endeavor/plan-build':
+    case 'POST /api/endeavor/build-plan': {
       const body = await readJson<{ project?: string; id?: string; text?: string }>(req)
       const dir = project(body.project)
       const id = body.id ?? ''
       const action = url.pathname.split('/').pop()
-      if (action === 'message') await dialogueMessage(dir, id, body.text ?? '')
+      // A node's card is one place: a waiting plan's message box takes feedback, and its scoping run's Stop and Retry
+      const scoping = hasScopingRun(dir, id)
+      if (action === 'message') await (messageIsFeedback(dir, id) ? planFeedback(dir, id, body.text ?? '') : dialogueMessage(dir, id, body.text ?? ''))
       else if (action === 'finalize') await dialogueFinalize(dir, id)
-      else if (action === 'retry') await dialogueRetry(dir, id)
+      else if (action === 'retry') await (scoping ? scopingRetry(dir, id) : dialogueRetry(dir, id))
+      else if (action === 'plan-build') await planBuild(dir, id)
+      else if (action === 'build-plan') await buildPlan(dir, id)
+      else if (scoping) scopingStop(dir, id)
       else stopRun(dir, id)
       return send(res, 200, { ok: true })
     }

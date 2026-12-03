@@ -1,6 +1,9 @@
-import type { EndeavorActivity, EndeavorView, NodeSummary, NodeState, ProjectEndeavors, PublishRuleRef, RootSummary, RunView } from '../../shared/api-types'
+import type { EndeavorActivity, EndeavorStage, EndeavorView, NodeSummary, NodeState, ProjectEndeavors, PublishRuleRef, RootSummary, RunView } from '../../shared/api-types'
 import { emit } from '../events'
 import { commitMessage, commitTree, gitMaybe, lines, revParse, showFile } from '../git'
+import { nodeStates } from './states'
+import { planAction, planStages, planView } from './scope'
+import { planId } from './plan'
 import { readState, updateState, type LiveRun } from '../state'
 import { fork } from '../worktree'
 import { fileName, parentOf, parseTree, renderFile, summaryOf, type EndNode, type Tree } from './format'
@@ -25,62 +28,18 @@ import {
  * never stored: planning/language.md, Concepts), and creating a root.
  */
 
-/** Each built node's latest build commit on the endeavor branch, from its `B-aide-Node:` trailers. */
-async function buildCommits(dir: string, rev: string): Promise<Map<string, string>> {
-  const out = await gitMaybe(dir, ['log', '--format=%H%x00%B%x1e', '--grep=^B-aide-Node: ', rev])
-  const map = new Map<string, string>()
-  for (const record of (out ?? '').split('\x1e')) {
-    const [hash, body] = record.trim().split('\x00')
-    if (!hash || !body) continue
-    for (const match of body.matchAll(/^B-aide-Node: (\S+)$/gm)) if (!map.has(match[1]!)) map.set(match[1]!, hash)
-  }
-  return map
-}
-
-/**
- * Each node's state (planning/language.md, Concepts): from its response and whether it has a
- * dialogue file; built when a build commit for it is on the branch, stale when its Answer has
- * changed since.
- */
-async function nodeStates(dir: string, root: string, tree: Tree, files: Record<string, string>): Promise<Map<string, NodeState>> {
-  const rev = (await revParse(dir, endeavorBranch(root))) ? endeavorBranch(root) : await completeBranch(dir)
-  const builds = await buildCommits(dir, rev)
-  const answersAt = new Map<string, Tree>()
-  const states = new Map<string, NodeState>()
-  for (const node of tree.nodes.values()) {
-    const discussing = `${node.id}.dialogue.md` in files
-    if (node.children.length) states.set(node.id, discussing ? 'discussing' : 'sectioned')
-    else if (node.answer === null) states.set(node.id, discussing ? 'discussing' : 'open')
-    else if (discussing) states.set(node.id, 'reopened')
-    else {
-      const commit = builds.get(node.id)
-      if (!commit) states.set(node.id, 'solved')
-      else {
-        let then = answersAt.get(commit)
-        if (!then) {
-          then = await treeAt(dir, root, commit)
-          answersAt.set(commit, then)
-        }
-        states.set(node.id, then.nodes.get(node.id)?.answer?.trim() === node.answer.trim() ? 'built' : 'stale')
-      }
-    }
-  }
-  return states
-}
-
-async function treeAt(dir: string, root: string, rev: string): Promise<Tree> {
-  const folder = `${ENDEAVORS_DIR}/${root}`
-  const files: Record<string, string> = {}
-  for (const name of lines(await gitMaybe(dir, ['ls-tree', '--name-only', `${rev}:${folder}`]))) files[name] = (await showFile(dir, rev, `${folder}/${name}`)) ?? ''
-  return parseTree(root, files).tree
-}
-
 const isActing = (run: LiveRun | undefined) => Boolean(run && !run.halt)
 
-/** A node's pill: Dialogue while its Dialogue is open, otherwise its state. */
-function activityFor(id: string, state: NodeState, runs: Record<string, LiveRun>): EndeavorActivity {
+/**
+ * A node's pill: Dialogue while its Dialogue is open; scoping while a plan covering it is worked
+ * on or waits for Build plan, building once approved; otherwise its state.
+ */
+function activityFor(id: string, state: NodeState, runs: Record<string, LiveRun>, plan?: { stage: EndeavorStage; run?: LiveRun }): EndeavorActivity {
   const run = runs[id]
   const inDialogue = state === 'discussing' || state === 'reopened' || (run?.agent === 'dialogue' && !run.halt)
+  if (!inDialogue && plan) {
+    return { stage: plan.stage, state, acting: isActing(plan.run), ...(plan.run?.halt ? { halt: plan.run.halt } : {}) }
+  }
   return {
     stage: inDialogue ? 'dialogue' : null,
     state,
@@ -116,7 +75,7 @@ export async function projectEndeavors(dir: string): Promise<ProjectEndeavors> {
       id: root,
       title: node.title,
       summary: summaryOf(node.explanation),
-      activity: activityFor(root, states.get(root)!, state.runs),
+      activity: activityFor(root, states.get(root)!, state.runs, planStages(state, [root]).get(root)),
       worktree: worktree && endeavorWorktree(dir, root) ? { path: worktree.path, port: worktree.port } : null,
     })
   }
@@ -148,13 +107,16 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
   if (!node) return null
   const state = readState(dir)
   const states = await nodeStates(dir, root, tree, files)
+  const stages = planStages(state, tree.nodes.keys())
   const nodes: NodeSummary[] = [...tree.nodes.values()].map((n) => ({
     id: n.id,
     parentId: parentOf(n.id),
     title: n.title,
     summary: summaryOf(n.explanation),
-    activity: activityFor(n.id, states.get(n.id)!, state.runs),
+    activity: activityFor(n.id, states.get(n.id)!, state.runs, stages.get(n.id)),
   }))
+  // A scoping run is kept under the plan's ID, and shown on its target's card
+  const run = state.runs[id] ?? state.runs[planId(id)]
   const ancestors: EndeavorView['ancestors'] = []
   for (let at = parentOf(id); at; at = parentOf(at)) ancestors.unshift({ id: at, title: tree.nodes.get(at)?.title ?? at })
   const worktree = state.worktrees[root]
@@ -165,14 +127,16 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
     explanation: node.explanation,
     answer: node.answer,
     dependsOn: node.dependsOn.map((dep) => ({ id: dep, title: tree.nodes.get(dep)?.title ?? dep })),
-    activity: activityFor(id, states.get(id)!, state.runs),
+    activity: activityFor(id, states.get(id)!, state.runs, stages.get(id)),
     ancestors,
     nodes,
     dialogue: parseDialogue(files[`${id}.dialogue.md`]),
-    run: runView(state.runs[id]),
-    queued: state.runs[id]?.queued ?? [],
+    run: runView(run),
+    queued: run?.queued ?? [],
     ...(id === root && node.publish ? { publish: node.publish } : {}),
     worktree: worktree && endeavorWorktree(dir, root) ? { path: worktree.path, port: worktree.port } : null,
+    plan: await planView(dir, id, tree),
+    planAction: await planAction(dir, id, { files, tree, states }),
   }
 }
 

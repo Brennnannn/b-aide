@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
-import type { DialogueTurn } from '../../shared/api-types'
+import type { DialogueTurn, NodeState } from '../../shared/api-types'
 import { readSettings } from '../config'
 import { emit } from '../events'
 import { commitMessage, gitMaybe, lines, showFile } from '../git'
@@ -15,9 +15,11 @@ import {
   ENDEAVORS_DIR,
   loadTree,
   parseDialogue,
+  readRootFiles,
   writeTree,
   yourName,
 } from '../endeavors/store'
+import { nodeStates } from '../endeavors/states'
 import { fill, templateParts } from './prompts'
 import { agentName, clearRun, isRunning, onQueued, queueMessage, runAgent, ToolError, type AgentJob, type LiveSession, type ToolDef } from './sessions'
 
@@ -43,13 +45,17 @@ async function nodeOrError(dir: string, id: unknown): Promise<{ tree: Tree; node
   throw new ToolError(at ? `No node ${id}. Its nearest existing ancestor is ${at}.` : `No node ${id}, and no root endeavor ${rootOf(id)}.`)
 }
 
-const nodeStatus = (node: EndNode) => (node.children.length ? null : node.answer === null ? 'open' : 'solved')
+/** The status line under a node's heading (tools.md, breadcrumb); none for a sectioned node. */
+export function statusLine(state: NodeState | undefined) {
+  if (!state || state === 'sectioned') return null
+  return state === 'solved' ? 'to build (new)' : state === 'stale' ? 'to build (stale)' : state
+}
 
 /** A node in full, then its ancestors' explanations, nearest first (planning/language.md, Breadcrumb read). */
-export function breadcrumb(tree: Tree, id: string): string {
+export function breadcrumb(tree: Tree, id: string, states?: Map<string, NodeState>): string {
   const node = tree.nodes.get(id)!
   const out: string[] = [`# ${node.title} {#${id}}`]
-  const status = nodeStatus(node)
+  const status = states ? statusLine(states.get(id)) : node.children.length ? null : node.answer === null ? 'open' : 'solved'
   if (status) out.push(`Status: ${status}`)
   if (node.explanation.trim()) out.push(node.explanation.trim())
   if (node.dependsOn.length) out.push(`Depends on: ${node.dependsOn.map((d) => `[${tree.nodes.get(d)?.title ?? d}](${d})`).join(', ')}`)
@@ -146,10 +152,10 @@ const DEPENDS = { type: 'array', items: { type: 'string' }, description: 'IDs of
 /** This session's own node, re-read. */
 const own = (s: LiveSession) => nodeOrError(s.dir, s.for)
 
-/** Files B-aide wrote in the endeavor worktree for this root and hasn't committed. */
+/** Files B-aide wrote in the endeavor worktree for this root and hasn't committed; a plan draft stays out until Build plan. */
 function pendingFiles(s: LiveSession) {
   const worktree = endeavorWorktree(s.dir, s.root)
-  return (worktree && readState(s.dir).pending[worktree]?.filter((f) => f.startsWith(`${ENDEAVORS_DIR}/${s.root}/`))) || []
+  return (worktree && readState(s.dir).pending[worktree]?.filter((f) => f.startsWith(`${ENDEAVORS_DIR}/${s.root}/`) && !f.endsWith('.build.md'))) || []
 }
 
 /** The two commits of a finalize (planning/language.md, Condensing): the Dialogue as it stands, then the writeup. */
@@ -167,40 +173,56 @@ const commitWithAgent = (s: LiveSession, subject: string) => commitMessage(subje
 
 const randomSegment = () => randomBytes(3).toString('hex').slice(0, 5)
 
+/** `breadcrumb`, shared by every agent: the node in full with its status line, then its ancestors. */
+export function breadcrumbTool(): ToolDef {
+  return {
+    name: 'breadcrumb',
+    description: 'Returns a node in full, with its explanation and its Answer or Sections, plus the explanations of its ancestors up to the root.',
+    inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] },
+    run: async (s, args) => {
+      fail('', checkFields('breadcrumb', args, { id: 'string' }))
+      const { tree } = await nodeOrError(s.dir, args.id)
+      const states = await nodeStates(s.dir, tree.rootId, tree, await readRootFiles(s.dir, tree.rootId))
+      return breadcrumb(tree, args.id as string, states)
+    },
+  }
+}
+
+/**
+ * `reopen`, shared by every agent: `reason` becomes the node's Dialogue's next turn. The result
+ * is worded per role, and `after` does what reopening means for that role (for scoping, it
+ * cancels the build).
+ */
+export function reopenTool(result: (id: string) => string, after?: (s: LiveSession, id: string) => void): ToolDef {
+  return {
+    name: 'reopen',
+    description:
+      'Opens a Dialogue on a node whose Answer is wrong, contradicts the code, or leaves open a decision your work needs, and pauses the work that waits on it. `reason` becomes the Dialogue’s first turn (or a new turn if one is open).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The node to reopen.' },
+        reason: { type: 'string', description: 'What you found, where (with file paths), and why it matters, so the user can settle it without investigating again. Markdown.' },
+      },
+      required: ['id', 'reason'],
+    },
+    run: async (s, args) => {
+      fail('', checkFields('reopen', args, { id: 'string', reason: 'string' }))
+      const { tree } = await nodeOrError(s.dir, args.id)
+      const reason = headingsToBold(String(args.reason))
+      if (!reason) throw new ToolError('reason is empty. Say what you found and why it matters.')
+      appendTurn(s.dir, tree, args.id as string, { name: 'Claude', text: reason })
+      after?.(s, args.id as string)
+      emit({ type: 'endeavor', project: s.dir, root: rootOf(args.id as string) })
+      return result(args.id as string)
+    },
+  }
+}
+
 function dialogueTools(): ToolDef[] {
   return [
-    {
-      name: 'breadcrumb',
-      description: 'Returns a node in full, with its explanation and its Answer or Sections, plus the explanations of its ancestors up to the root.',
-      inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] },
-      run: async (s, args) => {
-        fail('', checkFields('breadcrumb', args, { id: 'string' }))
-        const { tree } = await nodeOrError(s.dir, args.id)
-        return breadcrumb(tree, args.id as string)
-      },
-    },
-    {
-      name: 'reopen',
-      description:
-        'Opens a Dialogue on a node whose Answer is wrong, contradicts the code, or leaves open a decision your work needs. `reason` becomes the Dialogue’s first turn (or a new turn if one is open).',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          id: { type: 'string', description: 'The node to reopen.' },
-          reason: { type: 'string', description: 'What you found, where (with file paths), and why it matters, so the user can settle it without investigating again. Markdown.' },
-        },
-        required: ['id', 'reason'],
-      },
-      run: async (s, args) => {
-        fail('', checkFields('reopen', args, { id: 'string', reason: 'string' }))
-        const { tree } = await nodeOrError(s.dir, args.id)
-        const reason = headingsToBold(String(args.reason))
-        if (!reason) throw new ToolError('reason is empty. Say what you found and why it matters.')
-        appendTurn(s.dir, tree, args.id as string, { name: 'Claude', text: reason })
-        emit({ type: 'endeavor', project: s.dir, root: rootOf(args.id as string) })
-        return `Reopened ${args.id}; the user will settle it in its Dialogue. Carry on here.`
-      },
-    },
+    breadcrumbTool(),
+    reopenTool((id) => `Reopened ${id}; the user will settle it in its Dialogue. Carry on here.`),
     {
       name: 'reply',
       description: 'Posts your turn in this Dialogue. Call it once, at the end of your turn, with your whole answer, then end your turn. B-aide writes it into the Dialogue file under your name.',

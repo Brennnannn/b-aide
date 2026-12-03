@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { DialogueTurn, EndeavorView, ProjectRef } from '../../../shared/api-types'
+import { BuildPlanBody } from '../../components/endeavor/build-plan'
 import { Endeavor } from '../../components/endeavor/endeavor'
 import { EndeavorMapHeader } from '../../components/endeavor/endeavor-map-header'
 import { RunFailureView } from '../../components/endeavor/run-states'
@@ -53,8 +54,8 @@ function Turn({ turn }: { turn: DialogueTurn }) {
   )
 }
 
-/** The card's body: what the node is, its Answer, then its Dialogue. */
-function Body({ view }: { view: EndeavorView }) {
+/** The card's body: what the node is, its Answer (or its build plan, once it has one), then its Dialogue. */
+function Body({ view, nodeLink }: { view: EndeavorView; nodeLink: (id: string) => string }) {
   const opening = view.dialogue?.[0]
   // A new root's explanation is its first message, which is also the Dialogue's opening turn: show it once
   const explanationIsOpening = Boolean(opening && opening.who === 'you' && opening.text.trim() === view.explanation.trim())
@@ -62,7 +63,8 @@ function Body({ view }: { view: EndeavorView }) {
     <div className="flex flex-col gap-3">
       {view.explanation && !explanationIsOpening && <Markdown text={view.explanation} />}
       {view.dependsOn.length > 0 && <p className="text-sm text-text-muted">Depends on: {view.dependsOn.map((d) => d.title).join(', ')}</p>}
-      {view.answer !== null && (
+      {view.plan && <BuildPlanBody plan={view.plan} nodeLink={nodeLink} />}
+      {view.answer !== null && !view.plan && (
         <div className="flex flex-col gap-1 rounded-lg border border-trim p-3">
           <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">Answer</div>
           <Markdown text={view.answer || '(empty)'} />
@@ -76,6 +78,7 @@ function Body({ view }: { view: EndeavorView }) {
         </div>
       )}
       {view.run?.halt === 'failed' && view.run.failure && <RunFailureView agent={view.run.agent[0]!.toUpperCase() + view.run.agent.slice(1)} failure={view.run.failure} />}
+      {view.planAction?.kind === 'blocked' && <p className="text-sm text-text-muted">Plan build isn’t available. {view.planAction.reason}</p>}
     </div>
   )
 }
@@ -122,9 +125,21 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
       ? [{ label: 'Retry', color, onClick: act('Retry', () => api.retry(project.dir, id)) }]
       : dialogueOpen && view.dialogue!.some((t) => t.who === 'claude')
         ? [{ label: 'Finalize', color, onClick: act('Finalize', () => api.finalize(project.dir, id)) }]
-        : []
+        : view.planAction?.kind === 'build-plan'
+          ? [{ label: 'Build plan', color, onClick: act('Build plan', () => api.buildPlan(project.dir, id)) }]
+          : view.planAction?.kind === 'plan-build'
+            ? [{ label: 'Plan build', color, onClick: act('Plan build', () => api.planBuild(project.dir, id)) }]
+            : []
 
-  const placeholder = dialogueOpen ? 'Reply' : view.answer !== null || children.length ? 'Write to reopen the Dialogue' : 'Write to start the Dialogue'
+  // While its plan is scoped or waits for Build plan, the message box takes feedback on the plan
+  const planFeedback = view.run?.agent === 'scoping' || Boolean(view.plan && !view.plan.tasks.some((t) => t.run))
+  const placeholder = planFeedback
+    ? 'Feedback on the plan'
+    : dialogueOpen
+      ? 'Reply'
+      : view.answer !== null || children.length
+        ? 'Write to reopen the Dialogue'
+        : 'Write to start the Dialogue'
 
   const mapNodes: TreeMapNode[] = view.nodes.map((node) => ({
     id: node.id,
@@ -172,7 +187,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
             placeholder={placeholder}
             run={activity.acting || view.run?.halt === 'paused' ? view.run?.stats : undefined}
           >
-            <Body view={view} />
+            <Body view={view} nodeLink={link} />
             {actionError && <p className="text-sm text-error">{actionError}</p>}
           </Endeavor>
         }

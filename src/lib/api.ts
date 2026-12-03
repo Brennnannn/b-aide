@@ -37,10 +37,14 @@ export const api = {
   /** Sends a draft's first message: creates the root and starts its Dialogue. */
   createRoot: (project: string, draft: DraftEntry, message: string) => request<{ id: string }>('POST', '/api/endeavors/create', { project, draft, message }),
   endeavor: (project: string, id: string) => request<EndeavorView>('GET', `/api/endeavor?${new URLSearchParams({ project, id })}`),
-  /** Your message in the node's Dialogue (queued while its session runs). */
+  /** Your message in the node's Dialogue, or feedback on its waiting plan (queued while its session runs). */
   sendMessage: (project: string, id: string, text: string) => request<{ ok: boolean }>('POST', '/api/endeavor/message', { project, id, text }),
   finalize: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/finalize', { project, id }),
   retry: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/retry', { project, id }),
   stop: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/stop', { project, id }),
+  /** Plan build: starts the scoping session for the node's subtree (or revises its earlier plan). */
+  planBuild: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/plan-build', { project, id }),
+  /** Build plan: commits the waiting plan and queues its tasks. */
+  buildPlan: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/build-plan', { project, id }),
   pickFolder: () => request<{ dir: string | null }>('POST', '/api/project/pick'),
 }

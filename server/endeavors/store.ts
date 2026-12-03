@@ -76,7 +76,7 @@ export async function loadTree(dir: string, root: string) {
 }
 
 /** Marks files B-aide wrote in a worktree and hasn't committed, so a hand-edit check leaves them out. */
-function notePending(dir: string, worktree: string, files: string[], add: boolean) {
+export function notePending(dir: string, worktree: string, files: string[], add: boolean) {
   updateState(dir, (state) => {
     const current = new Set(state.pending[worktree] ?? [])
     for (const f of files) add ? current.add(f) : current.delete(f)

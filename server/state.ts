@@ -62,6 +62,30 @@ export type LiveRun = {
   queued: string[]
 }
 
+/**
+ * A build plan's runtime state, by the target node's ID (planning/agents.md, Scoping session): the
+ * plan file says what the plan is; this says where it stands, which the file never does.
+ * - `scoping`: a scoping session owns it (running, or failed and waiting for Retry).
+ * - `draft`: submitted, on disk uncommitted, waiting for feedback or Build plan.
+ * - `cancelled`: a `reopen` cancelled it; the draft on disk, if any, is the earlier plan the next
+ *   Plan build revises.
+ * - `approved`: Build plan committed it; its tasks are in `tasks`.
+ */
+export type PlanRecord = {
+  status: 'scoping' | 'draft' | 'cancelled' | 'approved'
+  /** Your feedback not yet answered by a submitted round, oldest first. */
+  feedback?: { name: string; text: string }[]
+  /** Code's opener for a revision round with no feedback ("Answers changed: Refund API"). */
+  prompt?: string
+  /** The endeavor branch's commit when the brief now being worked on was assembled. */
+  pendingBase?: string
+  /** Approved: the commit of the plan file. */
+  commit?: string
+}
+
+/** A task of an approved plan, until the build stage runs it. */
+export type TaskRecord = { id: string; plan: string; root: string; status: 'queued'; queuedAt: string }
+
 export type ProjectState = {
   worktrees: Record<string, WorktreeRecord>
   sessions: Record<string, SessionRecord>
@@ -73,9 +97,13 @@ export type ProjectState = {
   drafts: { id: string; parent: string | null; title: string; publish: string }[]
   /** Files B-aide wrote in a worktree and hasn't committed yet, per worktree path, so hand edits can be told apart. */
   pending: Record<string, string[]>
+  /** Build plans by target node ID. */
+  plans: Record<string, PlanRecord>
+  /** Tasks of approved plans, by task ID. */
+  tasks: Record<string, TaskRecord>
 }
 
-const empty = (): ProjectState => ({ worktrees: {}, sessions: {}, dialogueSessions: {}, runs: {}, drafts: [], pending: {} })
+const empty = (): ProjectState => ({ worktrees: {}, sessions: {}, dialogueSessions: {}, runs: {}, drafts: [], pending: {}, plans: {}, tasks: {} })
 
 const cache = new Map<string, ProjectState>()
 

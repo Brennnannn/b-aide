@@ -329,6 +329,13 @@ export type NodeSummary = { id: string; parentId: string | null; title: string; 
 /** A failed or halted run's last word, for the card. */
 export type RunView = { stats: RunStats; halt?: RunHalt; failure?: RunFailure; agent: string; startedAt: string }
 
+/**
+ * What the card offers for scoping (planning/agents.md, Before it starts): Plan build (`revises`
+ * when an earlier plan that never finished building is revised rather than started over), Build
+ * plan on a waiting plan, or why Plan build isn't available, which the card shows instead.
+ */
+export type PlanAction = { kind: 'plan-build'; revises: boolean } | { kind: 'build-plan' } | { kind: 'blocked'; reason: string }
+
 /** Everything the work pane shows for one endeavor. */
 export type EndeavorView = {
   id: string
@@ -351,4 +358,8 @@ export type EndeavorView = {
   publish?: string
   /** The root's endeavor worktree, for the terminal and file links. */
   worktree: { path: string; port: number } | null
+  /** Its build plan, while it's scoped, waits for Build plan, or builds; `null` when there's none. */
+  plan: BuildPlan | null
+  /** Plan build, Build plan, or why not; `null` when there's nothing to say (it's in Dialogue, or being scoped). */
+  planAction: PlanAction | null
 }

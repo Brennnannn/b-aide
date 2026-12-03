@@ -59,10 +59,10 @@ export type AgentJob = {
   claudeMd: boolean
   maxTurns: number
   tools: ToolDef[]
-  /** The whole first message, for a fresh session. */
-  fresh: () => Promise<string>
+  /** The whole first message, for a fresh session. Given the session's ID, for files in its run folder. */
+  fresh: (sessionId: string) => Promise<string>
   /** Only what's new, then the instruction, for a resumed one. */
-  resumed: () => Promise<string>
+  resumed: (sessionId: string) => Promise<string>
   /** Never resume (after a hand edit to what the session saw). */
   forceFresh?: boolean
   longTools?: boolean
@@ -132,7 +132,7 @@ export async function runAgent(job: AgentJob, how: 'fresh' | 'auto' | 'retry' = 
   const session: LiveSession = { dir: job.dir, id: record.id, agent: job.agent, for: job.for, root: job.root, cwd: job.cwd, token, tools: job.tools, turn: {} }
   live.set(record.id, session)
 
-  const message = retryMessage && resume ? retryMessage : resume ? await job.resumed() : await job.fresh()
+  const message = retryMessage && resume ? retryMessage : resume ? await job.resumed(record.id) : await job.fresh(record.id)
   const system = resume ? '' : await systemText(job.agent, job.cwd, job.ruleType)
   const startedAt = new Date().toISOString()
   const startContext = { value: 0 }
