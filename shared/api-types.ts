@@ -61,10 +61,37 @@ export type EndeavorStage = 'dialogue' | 'scoping' | 'building' | 'reviewing' | 
 export type NodeState = 'open' | 'sectioned' | 'discussing' | 'solved' | 'reopened' | 'built' | 'stale'
 
 /**
- * What an endeavor's status pill shows: its stage if one is under way, otherwise its node
- * state. `acting` is true while an agent is running for it.
+ * Why a run is stopped short of finishing (planning/agents.md, When a run fails):
+ * - `paused`: the account hit its usage limit. Not a failure; code brings it back when the limit
+ *   resets, so `acting` stays true and nothing waits on you.
+ * - `failed`: it hit its turn limit, or failed again after its automatic retry. `acting` is
+ *   false and it waits on your Retry.
  */
-export type EndeavorActivity = { stage: EndeavorStage | null; state: NodeState; acting: boolean }
+export type RunHalt = 'paused' | 'failed'
 
-/** Live figures for a running agent (planning/agents.md, Measuring and tuning). */
-export type RunStats = { calls: number; contextTokens: number; costUsd: number; turns: number; maxTurns: number }
+/**
+ * What an endeavor's status pill shows: its stage if one is under way, otherwise its node
+ * state. `acting` is true while an agent is running for it; `halt` when that run is paused or failed.
+ */
+export type EndeavorActivity = { stage: EndeavorStage | null; state: NodeState; acting: boolean; halt?: RunHalt }
+
+/**
+ * Live figures for a running agent (planning/agents.md, Measuring and tuning). `resumesAt`
+ * (ISO time) while it's paused on the usage limit: when the limit resets.
+ */
+export type RunStats = { calls: number; contextTokens: number; costUsd: number; turns: number; maxTurns: number; resumesAt?: string }
+
+/** Why a run failed, and the end of its output, for the card's failure view. */
+export type RunFailure = {
+  reason: 'turn-limit' | 'crash' | 'context-full'
+  /** What happened, as a clause code writes: "it reached its 150-turn limit partway through task 1". */
+  detail: string
+  /** The last lines of the run's output. */
+  output: string
+}
+
+/**
+ * A review command running at a task's `submit` (or while sign-off prepares). `startedAt` (ms
+ * since the epoch) while running; `seconds` once finished.
+ */
+export type CheckRun = { rule: string; status: 'waiting' | 'running' | 'passed' | 'failed'; startedAt?: number; seconds?: number; output?: string }

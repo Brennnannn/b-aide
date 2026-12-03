@@ -71,7 +71,7 @@ Consolidated 2026-11-19. A session never sees its own turn count or token count,
 | Turn limit reached | The run fails to the UI, which shows its last output and a **Retry** button. Retry comes back through [the one path](#coming-back) with a "carry on" instruction and a fresh count |
 | Process crash or API error (after Claude Code's own retries) | One automatic retry through the one path, then it fails as above |
 | Context full (the API refuses the next call) | One automatic fresh session; if that one fills too, it fails as above |
-| Usage limit reached (decided 2026-11-19) | Not a failure: retrying at once would fail again. The UI shows the run as waiting until the limit resets (the `resetsAt` that `stream-json`'s `rate_limit_event` lines report, with `utilization` for how close a limit is), and code brings it back through the one path then |
+| Usage limit reached (decided 2026-11-19) | Not a failure: retrying at once would fail again. The UI shows the run as paused until the limit resets (a clock on its pill, and once in the map header, since every run pauses at once) (the `resetsAt` that `stream-json`'s `rate_limit_event` lines report, with `utilization` for how close a limit is), and code brings it back through the one path then |
 
 What a failed run leaves behind differs by agent: a Dialogue's file has your message and no reply; a scoping session keeps no partial plan; a build session's edits are in its worktree, committed or not; the legislator's changes are on its branch, where the rule-change page shows them. Turn limits per agent:
 

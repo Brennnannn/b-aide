@@ -76,10 +76,14 @@ Built 2026-12-03, needs your review. It's the rule's own page in the Rules tab (
 
 ## 4. Run states on the endeavor card
 
-- **Failed** (turn limit, or a crash after its automatic retry): the last output and **Retry**.
-- **Waiting on the usage limit:** not a failure; shows when it resets.
-- **Queued:** waiting for a slot under `limits.maxConcurrentSessions`.
-- **Running check:** each review command with its elapsed time and **Stop**.
+Built 2026-12-03, needs your review. Pick a **Building** situation from the sample picker on any node: running checks, paused (usage limit), failed (turn limit). Types in `shared/api-types.ts` (`RunHalt`, `RunFailure`, `CheckRun`), views in `src/components/endeavor/run-states.tsx`.
+
+- **Failed** (turn limit, or a crash or full context after its automatic retry): `halt: 'failed'`, not acting, so a red outline and a warning sign in the pill. The body says what happened ("Build failed: it reached its 100-turn limit partway through task 1") over the last lines of output, and **Retry** is the action. It's awaiting action, so it notifies like any other.
+- **Paused on the usage limit:** `halt: 'paused'`, still acting, so the outline stays yellow (nothing waits on you) and a clock replaces the pill's spinner. The run line leads with "Paused on the usage limit, resumes 3:40 PM". The limit is account-wide, so the map header shows it once too, as a chip under the node count: "Usage limit · resumes 3:40 PM", with how many runs are paused on hover.
+- **Running checks:** the review commands at a task's `submit`, one row each with its status and time. A running one counts up and has **Stop**, which fails that rule with its output so far; a failed one shows its output.
+- **Queued:** gone. `limits.maxConcurrentSessions` was removed 2026-12-03, so nothing waits for a slot; add a limit back if parallel runs turn out to burn usage too fast.
+
+**Open:** sign-off's own check list (preparing) has no Stop yet; it could use `CheckRunsView`.
 
 ## 5. Publish steps
 

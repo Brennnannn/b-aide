@@ -1,4 +1,4 @@
-import { Check, Hammer, LoaderCircle, MessageCircle, PenLine, Send, Signature, Summary, type LucideIcon } from 'lucide-react'
+import { Check, Clock, Hammer, LoaderCircle, MessageCircle, PenLine, Send, Signature, Summary, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { TagFull } from '@ui'
 import type { EndeavorActivity, EndeavorStage, NodeState } from '../../shared/api-types'
 
@@ -130,6 +130,8 @@ export function rollUpProgress(nodes: { id: string; parentId: string | null; act
  * ```
  */
 export function describeActivity(activity: EndeavorActivity, progress: Progress, childCount?: { complete: number; total: number }) {
+  if (activity.stage && activity.halt === 'paused') return `${STAGE_STYLES[activity.stage].name} is paused on the usage limit`
+  if (activity.stage && activity.halt === 'failed') return `${STAGE_STYLES[activity.stage].name} failed, awaiting Retry`
   if (activity.stage) return `${STAGE_STYLES[activity.stage].name} is ${PROGRESS_LABELS[progress]}`
   if (childCount && childCount.total > 0) {
     const { complete, total } = childCount
@@ -145,7 +147,8 @@ export function activityStyle({ stage, state }: Pick<EndeavorActivity, 'stage' |
 
 /**
  * An endeavor's status pill: its stage if one is under way, otherwise its node state, with a
- * spinning loader while an agent is acting.
+ * spinning loader while an agent is acting. A run paused on the usage limit shows a clock in
+ * place of the loader; a failed run, a warning sign.
  *
  * @param {EndeavorActivity} activity - The stage, node state, and whether an agent is running
  *
@@ -158,7 +161,13 @@ export function StatusPill({ activity }: { activity: EndeavorActivity }) {
   const { label, color } = activityStyle(activity)
   return (
     <TagFull text={label} color={color}>
-      {activity.acting && <LoaderCircle className="ml-1.5 h-3.5 w-3.5 animate-spin" aria-label="Working" />}
+      {activity.halt === 'failed' ? (
+        <TriangleAlert className="ml-1.5 h-3.5 w-3.5" aria-label="Failed" />
+      ) : activity.halt === 'paused' ? (
+        <Clock className="ml-1.5 h-3.5 w-3.5" aria-label="Paused on the usage limit" />
+      ) : (
+        activity.acting && <LoaderCircle className="ml-1.5 h-3.5 w-3.5 animate-spin" aria-label="Working" />
+      )}
     </TagFull>
   )
 }

@@ -39,17 +39,6 @@ export function EscalationSection() {
 export function LimitsSection() {
   return (
     <div className="flex flex-col gap-4">
-      <div className="max-w-xs">
-        <FormField<Settings>
-          fieldName="limits.maxConcurrentSessions"
-          type="number"
-          min={1}
-          label="Sessions at once"
-          info="Sessions over this wait in a queue until one finishes."
-          className="p-2"
-          validation={positiveWhole}
-        />
-      </div>
       <div className="flex flex-col sm:flex-row gap-4">
         <FormField<Settings>
           fieldName="limits.dailySpendUsd"

@@ -12,7 +12,7 @@ export type Settings = {
   /** API-key connections. The subscription connection comes from the CLI's live sign-in, not from here. */
   connections: Connection[]
   agents: Record<AgentId, AgentSettings>
-  limits: { maxConcurrentSessions: string; dailySpendUsd: string; endeavorSpendUsd: string }
+  limits: { dailySpendUsd: string; endeavorSpendUsd: string }
   keybinds: Record<KeybindAction, string>
   /** Prompt overrides by prompt name; a prompt with no entry uses its default. */
   prompts: Record<string, string>
@@ -251,7 +251,7 @@ export const DEFAULT_SETTINGS: Settings = {
   escalateAfter: '3',
   connections: [],
   agents: Object.fromEntries(AGENTS.map((a) => [a.id, a.defaults])) as Record<AgentId, AgentSettings>,
-  limits: { maxConcurrentSessions: '3', dailySpendUsd: '', endeavorSpendUsd: '' },
+  limits: { dailySpendUsd: '', endeavorSpendUsd: '' },
   keybinds: Object.fromEntries(KEYBINDS.map((k) => [k.action, k.defaultKeys])) as Record<KeybindAction, string>,
   prompts: {},
   notify: { inApp: true, os: true, sound: false, soundFile: '' },
@@ -268,7 +268,8 @@ export function withDefaults(saved: Partial<Settings>): Settings {
     agents: Object.fromEntries(
       AGENTS.map((a) => [a.id, { ...a.defaults, ...saved.agents?.[a.id], maxTurns: { ...a.defaults.maxTurns, ...saved.agents?.[a.id]?.maxTurns } }]),
     ) as Record<AgentId, AgentSettings>,
-    limits: { ...DEFAULT_SETTINGS.limits, ...saved.limits },
+    // Older saves had `maxConcurrentSessions` (removed 2026-12-03: nothing queues)
+    limits: (({ maxConcurrentSessions: _, ...limits }: Partial<Settings['limits']> & { maxConcurrentSessions?: string }) => ({ ...DEFAULT_SETTINGS.limits, ...limits }))(saved.limits ?? {}),
     keybinds: { ...DEFAULT_SETTINGS.keybinds, ...saved.keybinds },
     notify: { ...DEFAULT_SETTINGS.notify, ...saved.notify },
     data: { ...DEFAULT_SETTINGS.data, ...saved.data },

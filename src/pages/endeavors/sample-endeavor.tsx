@@ -9,6 +9,7 @@ import { ancestry, endeavorPath, parentId } from '../../lib/endeavor-path'
 import { projectPath } from '../../lib/projects'
 import { PaneLayout } from '../../components/pane-layout/pane-layout'
 import { SignOffBody, type SignOff } from '../../components/endeavor/sign-off'
+import { CheckRunsView, RunFailureView, formatElapsed } from '../../components/endeavor/run-states'
 import { signOffFixing, signOffOverridden, signOffPreparing, signOffReady, signOffShipLater } from './sample-sign-off'
 
 // TEMPORARY: sample data for designing the endeavor card, one entry per situation it has to
@@ -23,9 +24,58 @@ type Sample = {
   actions: (string | { label: string; color: string })[]
   placeholder?: string
   run?: RunStats
+  /** The account's usage limit is hit, so the map header says when it resets. */
+  usageLimit?: boolean
 }
 
 const run: RunStats = { calls: 14, contextTokens: 48_200, costUsd: 0.41, turns: 14, maxTurns: 30 }
+
+/** When the sample usage limit resets: the next quarter hour, at least 40 minutes out. */
+const resetsAt = new Date(Math.ceil((Date.now() + 40 * 60_000) / 900_000) * 900_000).toISOString()
+
+const buildOutput = `● Edit src/billing/refunds.ts
+  ⎿  Updated src/billing/refunds.ts with 14 additions and 3 removals
+● Bash(pnpm test billing)
+  ⎿  FAIL src/billing/refunds.test.ts
+       ✕ partial refund writes one ledger entry (38 ms)
+       Expected: 1
+       Received: 2
+● The webhook and the API call both write the entry. Reading the webhook handler again to
+  see which path a partial refund takes.
+● Read src/billing/webhooks.ts
+  ⎿  Read 212 lines`
+
+/**
+ * TEMPORARY: the review commands at a task's submit, ticking. Stop fails the rule with its
+ * output so far, as code would.
+ */
+function SampleChecks() {
+  const [started] = useState(() => Date.now())
+  const [stopped, setStopped] = useState<number | null>(null)
+  const checks = [
+    { rule: 'typecheck', status: 'passed' as const, seconds: 14 },
+    { rule: 'color-tokens', status: 'passed' as const, seconds: 2 },
+    stopped === null
+      ? { rule: 'test-suite', status: 'running' as const, startedAt: started - 72_000 }
+      : {
+          rule: 'test-suite',
+          status: 'failed' as const,
+          seconds: stopped,
+          output: `PASS src/billing/refunds.test.ts
+RUNS src/billing/payouts.test.ts
+
+Stopped by you after ${formatElapsed(stopped)}.`,
+        },
+    { rule: 'api-contract', status: 'waiting' as const },
+  ]
+  return (
+    <CheckRunsView
+      heading="Checking task 1 at submit (checkout.4f1a2.build.1)"
+      checks={checks}
+      onStop={() => setStopped(Math.round((Date.now() - started + 72_000) / 1000))}
+    />
+  )
+}
 
 function Turn({ who, children }: { who: string; children: ReactNode }) {
   return (
@@ -111,6 +161,33 @@ const samples: Sample[] = [
     ),
     actions: ['Stop'],
     run: { ...run, turns: 52, maxTurns: 100, calls: 52, contextTokens: 91_400, costUsd: 1.87 },
+  },
+  {
+    label: 'Building, running checks',
+    activity: { stage: 'building', state: 'solved', acting: true },
+    body: <SampleChecks />,
+    actions: ['Stop'],
+    run: { ...run, turns: 61, maxTurns: 100, calls: 61, contextTokens: 98_300, costUsd: 2.04 },
+  },
+  {
+    label: 'Building, paused (usage limit)',
+    activity: { stage: 'building', state: 'solved', acting: true, halt: 'paused' },
+    body: (
+      <>
+        <Line muted>Read src/billing/refunds.ts</Line>
+        <Line muted>Edit src/billing/refunds.ts</Line>
+        <Line muted>Paused on the usage limit. It carries on by itself when the limit resets.</Line>
+      </>
+    ),
+    actions: ['Stop'],
+    run: { ...run, turns: 52, maxTurns: 100, calls: 52, contextTokens: 91_400, costUsd: 1.87, resumesAt: resetsAt },
+    usageLimit: true,
+  },
+  {
+    label: 'Building, failed (turn limit)',
+    activity: { stage: 'building', state: 'solved', acting: false, halt: 'failed' },
+    body: <RunFailureView agent="Build" failure={{ reason: 'turn-limit', detail: 'it reached its 100-turn limit partway through task 1', output: buildOutput }} />,
+    actions: ['Retry'],
   },
   {
     label: 'Building, escalated',
@@ -317,6 +394,7 @@ export function SampleWorkPane({ project, status, id }: SampleWorkPaneProps) {
             <EndeavorMapHeader
               title={sampleTree[ancestry(id)[0]!]?.title ?? ''}
               progress={[...progress.values()]}
+              usageLimit={sample.usageLimit ? { resumesAt: resetsAt, paused: 3 } : undefined}
             />
           ),
         }}

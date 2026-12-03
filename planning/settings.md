@@ -115,7 +115,6 @@ Below Agents.
 
 | Setting | Default | Notes |
 |---|---|---|
-| `limits.maxConcurrentSessions` | 3 (to tune) | Sessions waiting for a slot show as queued |
 | `limits.dailySpendUsd` | Off | API-key connections only |
 | `limits.endeavorSpendUsd` | Off | API-key connections only |
 

@@ -297,14 +297,19 @@ export function MessageInput({ onSend, placeholder = 'Message' }: { onSend: (tex
 }
 
 const tokens = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+const clock = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit' })
 const dollars = new Intl.NumberFormat('en', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 })
 
-/** The running agent's figures, or nothing between runs. Keeps its height so the card doesn't jump. */
+/**
+ * The running agent's figures, or nothing between runs, led by when it resumes while it's paused
+ * on the usage limit. Keeps its height so the card doesn't jump.
+ */
 function RunLine({ run }: { run?: RunStats }) {
   return (
     <div className="h-4 text-xs text-text-muted">
       {run && (
         <>
+          {run.resumesAt && <span className="text-warning">Paused on the usage limit, resumes {clock.format(new Date(run.resumesAt))} · </span>}
           {tokens.format(run.contextTokens)} context · {dollars.format(run.costUsd)} · {run.turns}/{run.maxTurns} turns · {run.calls} calls
         </>
       )}
