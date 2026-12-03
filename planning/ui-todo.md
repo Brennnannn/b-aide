@@ -153,7 +153,21 @@ Built 2026-12-03, needs your review. Design in [language.md](language.md#folders
 
 ## 9. Usage view and endeavor stats
 
-[agents.md](agents.md#measuring-and-tuning). One row per agent, each setting beside its evidence (turns against the limit, cost, coming-back paths, cache hits), with flagged settings and editing in place. Each endeavor gets cost by agent and by task. Settings > Limits only has placeholder figures.
+Built 2026-12-03, needs your review. Design in [agents.md](agents.md#measuring-and-tuning). Sample figures (temporary): `src/pages/settings/sample-usage.ts`, `src/pages/endeavors/sample-cost.ts`, and the two constants in `general-sections.tsx`.
+
+- **The Usage view is Settings > Agents** (decided 2026-12-03): no separate view. Each agent's card puts its evidence under the setting it informs, so you read and tune in one place:
+  - Under **Model / Effort**: runs since the settings took effect, the median and total cost, the startup context, and the outcomes (succeeded, hit the turn limit, stopped…). Fewer than 10 runs says "too few runs to judge yet", and nothing is flagged.
+  - Under the **turn limit**: the median and 90th-percentile turns used, against the typical limit those runs had, and how many hit it.
+- **Since the last change** (decided 2026-12-03): the figures cover runs made with the current settings. When they replaced other settings, a **Before** line gives the old figures (try it on Build and Review).
+- **Flags** (decided 2026-12-03): a warning line under the setting, saying what code saw and what to consider ("2 of 42 runs hit the turn limit… Consider raising the per-node turns or the cap."), and a count on the card's header ("1 to look at"). Code flags; you change the setting.
+- **Coming back** is a card of its own at the end of the section, since its two settings (`warmMinutes`, `smallTokens`, new in the Settings model as `comingBack`) are shared by every agent. A table gives each agent's returns (fresh, warm with its cache hits, small, Retry), and a warm resume that missed the cache is flagged there.
+- **An endeavor's cost** (decided 2026-12-03; `endeavor-stats.tsx`): the full card's header shows the cost so far, beside the child count, covering the node and everything under it. Pressing it opens the breakdown in the side pane: the total and run count, **By agent** (runs, turns, cost, a bar for each one's share), and **By task** (runs, submits, review rounds, escalations, cost). `cost` on `Endeavor`; `EndeavorCost` and `AgentUsage` in `shared/api-types.ts`.
+- **Settings > Limits** shows sample figures instead of placeholders: the subscription's share of its limit and when it resets, and API-key spend today and by the costliest endeavor, each against its cap when one is set.
+
+**Open:**
+- **The cost on a card with nothing run yet** (a new root) shows a few cents of Dialogue; it could hide until something has cost more than that.
+- **No time view**: there's no chart of spend over days. The design doesn't ask for one.
+- Outcomes split by model and effort are shown only as Before versus now, not as a full split across every setting a run recorded.
 
 ## 10. Terminal panel
 

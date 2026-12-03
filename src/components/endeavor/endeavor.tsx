@@ -47,6 +47,12 @@ type EndeavorProps = {
   sendBlocked?: string
   /** Full only: figures for the agent that's running, shown on a muted line under the input. */
   run?: RunStats
+  /**
+   * Full only: what it has cost so far, this node and everything under it, as a figure in the
+   * header beside the child count. Pressing it calls `onOpen`, which shows the breakdown (by agent
+   * and by task) in the side pane. Omit before anything has run.
+   */
+  cost?: { usd: number; onOpen: () => void }
   /** Card and notification: the first sentence of its explanation, as the parent lists it (a notification says what it's waiting for). */
   summary?: string
   /** Card and notification: where clicking the card goes. (A chip leaves clicking to whatever holds it.) */
@@ -91,7 +97,7 @@ function heroStyle(heroId?: string): CSSProperties {
  * ```
  */
 export function Endeavor(props: EndeavorProps) {
-  const { mode, title, activity, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
+  const { mode, title, activity, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, cost, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
   const pillColor = activityStyle(activity).color
   const progress = givenProgress ?? activityProgress(activity)
   const progressColor = PROGRESS_COLORS[progress]
@@ -121,6 +127,16 @@ export function Endeavor(props: EndeavorProps) {
         <h2 className={`font-semibold ${isActive ? 'text-lg truncate' : 'text-base break-words'}`}>{title}</h2>
       </div>
       <div className="shrink-0 flex flex-row items-center gap-3">
+        {isActive && cost && (
+          <button
+            type="button"
+            onClick={cost.onOpen}
+            title="Cost so far, with everything under it: by agent and by task"
+            className="rounded-md px-1.5 py-0.5 text-sm tabular-nums text-text-muted hover:bg-hover-1 hover:text-text transition-colors cursor-pointer"
+          >
+            {dollars.format(cost.usd)}
+          </button>
+        )}
         <ChildCount count={childCount} />
         <StatusPill activity={activity} />
       </div>

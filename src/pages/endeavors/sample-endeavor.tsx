@@ -16,6 +16,8 @@ import { ProcedureBody } from '../../components/endeavor/procedure'
 import { BuildPlanBody, type TaskAction } from '../../components/endeavor/build-plan'
 import { planBuilding, planRevised, planRunning, planSubmitted, planTrouble, task1Dialogue, task1Failing } from './sample-plan'
 import { TaskDialogue } from '../../components/endeavor/task-dialogue'
+import { EndeavorStats } from '../../components/endeavor/endeavor-stats'
+import { sampleCost } from './sample-cost'
 import type { BuildPlan, Carried, Procedure, RuleSuggestion, ShippedOtherwise, TaskRun } from '../../../shared/api-types'
 import {
   againCarries,
@@ -561,6 +563,8 @@ export function SampleWorkPane({ project, id, firstMessage }: SampleWorkPaneProp
   const node = sampleTree[id]!
   const parent = parentId(id)
   const link = (target: string) => endeavorPath(project, target)
+  const sidePane = useSidePane()
+  const cost = sampleCost(id, allNodes.filter((other) => other.id !== id && ancestry(other.id).includes(id)).length)
 
   const pick = (next: number) => {
     setIndex(next)
@@ -624,6 +628,7 @@ export function SampleWorkPane({ project, id, firstMessage }: SampleWorkPaneProp
             mode="full"
             heroId={id}
             title={node.title}
+            cost={{ usd: cost.totalUsd, onOpen: () => sidePane.show({ id: `cost:${id}`, title: `Cost · ${node.title}`, content: <EndeavorStats cost={cost} /> }) }}
             childCount={childCount(id)}
             parent={parent ? { title: sampleTree[parent]?.title ?? parent, link: link(parent) } : undefined}
             activity={sample.activity}

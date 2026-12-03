@@ -12,6 +12,8 @@ export type Settings = {
   /** API-key connections. The subscription connection comes from the CLI's live sign-in, not from here. */
   connections: Connection[]
   agents: Record<AgentId, AgentSettings>
+  /** When a session coming back after a wait is resumed rather than started fresh (planning/agents.md, Coming back). */
+  comingBack: { warmMinutes: string; smallTokens: string }
   limits: { dailySpendUsd: string; endeavorSpendUsd: string }
   keybinds: Record<KeybindAction, string>
   /** Prompt overrides by prompt name; a prompt with no entry uses its default. */
@@ -251,6 +253,7 @@ export const DEFAULT_SETTINGS: Settings = {
   escalateAfter: '3',
   connections: [],
   agents: Object.fromEntries(AGENTS.map((a) => [a.id, a.defaults])) as Record<AgentId, AgentSettings>,
+  comingBack: { warmMinutes: '55', smallTokens: '30000' },
   limits: { dailySpendUsd: '', endeavorSpendUsd: '' },
   keybinds: Object.fromEntries(KEYBINDS.map((k) => [k.action, k.defaultKeys])) as Record<KeybindAction, string>,
   prompts: {},
@@ -270,6 +273,7 @@ export function withDefaults(saved: Partial<Settings>): Settings {
     ) as Record<AgentId, AgentSettings>,
     // Older saves had `maxConcurrentSessions` (removed 2026-12-03: nothing queues)
     limits: (({ maxConcurrentSessions: _, ...limits }: Partial<Settings['limits']> & { maxConcurrentSessions?: string }) => ({ ...DEFAULT_SETTINGS.limits, ...limits }))(saved.limits ?? {}),
+    comingBack: { ...DEFAULT_SETTINGS.comingBack, ...saved.comingBack },
     keybinds: { ...DEFAULT_SETTINGS.keybinds, ...saved.keybinds },
     notify: { ...DEFAULT_SETTINGS.notify, ...saved.notify },
     data: { ...DEFAULT_SETTINGS.data, ...saved.data },

@@ -124,7 +124,7 @@ Below Agents.
 
 **Soft caps first.** A cap stops new runs from starting once it's reached; a run already going finishes. A hard cap (killing a run when the stream's per-call usage crosses the line) is possible later, but leaves a half-finished run that needs a Retry.
 
-The per-agent Usage view (turns, cost and cache evidence beside each setting) stays where [agents.md](agents.md#measuring-and-tuning) puts it.
+The per-agent Usage view (turns, cost and cache evidence beside each setting) is in the Agents section, under each setting (decided 2026-12-03; see [agents.md](agents.md#measuring-and-tuning)). `warmMinutes` and `smallTokens` sit on a **Coming back** card at the end of that section, with each agent's returns and cache hits.
 
 ## Keybinds
 

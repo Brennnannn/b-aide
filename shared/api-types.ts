@@ -253,3 +253,44 @@ export type RuleSuggestion = { id: string; type: 'build' | 'review'; name?: stri
  * changed: Refund API"), the session's response, and what changed, computed by code.
  */
 export type PlanVersion = { from: number; to: number; feedback?: string; prompt?: string; response?: string; changes: string[] }
+
+/**
+ * One agent's evidence for the Usage view (planning/agents.md, Measuring and tuning), worked out
+ * from `~/.b-aide/usage.jsonl` over the runs made with its current settings (since `since`, when
+ * they took effect). `before` is the same figures for the settings before those, when there were
+ * any. `flags` are code's reasons to look at a setting; you decide.
+ */
+export type AgentUsage = {
+  agent: string
+  /** When the current settings took effect (ISO); `null` if they're the defaults and never changed. */
+  since: string | null
+  runs: number
+  /** `limit` is the typical turn limit those runs had (it grows with nodes or rules). */
+  turns: { median: number; p90: number; limit: number; hitLimit: number }
+  costUsd: { median: number; total: number }
+  /** The median first call's context size: what a run starts with. */
+  startupTokens: number
+  outcomes: { success: number; turnLimit: number; crash: number; contextFull: number; usageLimit: number; stopped: number }
+  /** How runs came back after a wait: started fresh, resumed warm (and how many of those hit the cache), resumed small, or Retry. */
+  comingBack: { fresh: number; warm: number; warmHits: number; small: number; retry: number }
+  before?: { settings: string; runs: number; costMedianUsd: number; p90Turns: number; hitLimit: number }
+  flags: UsageFlag[]
+}
+
+/** A reason code gives to look at a setting, said as what it saw and what to consider. */
+export type UsageFlag = { setting: 'model' | 'maxTurns' | 'comingBack'; text: string }
+
+/**
+ * What an endeavor has cost so far (planning/agents.md, What the UI shows: an endeavor's stats),
+ * this node and every node under it: by agent, and by task with the outcomes code already keeps
+ * (submits until it passed, review rounds, escalations). Rule changes it prompted count under
+ * the legislator.
+ */
+export type EndeavorCost = {
+  totalUsd: number
+  runs: number
+  /** Nodes under this one that the figures include. */
+  nodesBelow: number
+  byAgent: { agent: string; runs: number; turns: number; costUsd: number }[]
+  byTask: { id: string; label: string; runs: number; submits: number; reviewRounds: number; escalations: number; costUsd: number }[]
+}
