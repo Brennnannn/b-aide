@@ -129,8 +129,8 @@ Consolidated 2026-11-19. What only the user may decide is a control in the UI, n
 | **Plan build** | A fully designed node (see [Before it starts](#scoping-session)) | Nothing until the plan is submitted | A scoping session |
 | Feedback on a plan | The plan, before Build plan | Your words, in the plan's Versions block | The scoping session again, to revise |
 | **Build plan** | A submitted plan | One commit of the plan file | The build sessions, as the plan's order allows |
-| **One-time override** | A task's Dialogue: you name the rule and a reason | The override in the task's state; `B-aide-Override: <rule> (<reason>)` on the task's commit | The build session again, told the rule now counts as passed |
-| **Change rule** | A task's Dialogue: you name the rule (the failing one by default) and say what's wrong | Your words; the task stays escalated | The legislator (escalation) |
+| **One-time override** | A task's Dialogue (in the side pane beside the plan, opened from the task's row; decided 2026-12-03): you name the rule and a reason | The override in the task's state; `B-aide-Override: <rule> (<reason>)` on the task's commit | The build session again, told the rule now counts as passed |
+| **Change rule** | A task's Dialogue: you name the rule (the failing one by default), which opens its page; what's wrong is your first message to the legislator there (decided 2026-12-03) | Your words; the task stays escalated | The legislator (escalation) |
 | **Accept** on a `suggest_rule` | The suggestion, in the review log | The suggestion as accepted | The legislator (suggestion) |
 | **Dismiss** on a `suggest_rule` (decided 2026-11-19) | The suggestion | The suggestion as declined, so the per-rule log shows it | Nothing |
 | **New rule**, or a message on a rule's page | The Rules tab: a new rule's page, or an existing rule's, where your first message starts it | Your request, with any fields you edited | The legislator (your request) |
@@ -139,7 +139,8 @@ Consolidated 2026-11-19. What only the user may decide is a control in the UI, n
 | **Cancel** (Discard) on a rule change | The rule's page | The change as discarded; a line in an escalated task's Dialogue | Nothing |
 | **Stop** on a `try_rule` run | The rule-change page, while a run is going | The run as stopped | The legislator carries on, told how long it ran |
 | **Stop** on a running check | A task's checks, while a review command runs | That rule as failed, with its output so far | The build session gets the failure as usual |
-| **Retry** | A failed run | Nothing | That agent again, through the one path |
+| **Retry** | A failed run; for a build task, on that task's row in the plan (decided 2026-12-03) | Nothing | That agent again, through the one path |
+| **Stop** on a task (decided 2026-12-03) | That task's row in the plan, while its session runs | The task as stopped, its work so far kept | Nothing; Retry brings it back |
 | **Publish kind** (decided 2026-11-19) | Creating a root endeavor: one of the project's publish rules (Ship later dropped 2026-12-03); editable on the root until you sign off (decided 2026-11-19, so a kind in use can be retired) | `publish: <rule>` in the root's frontmatter | Nothing |
 | **Sign off** | [The sign-off page](#publish-the-sign-off-page) | The `--no-ff` merge into `complete` | Its kind's procedure, straight away (decided 2026-11-19) |
 | **Publish again** (decided 2026-12-03) | An aborted root's card | Nothing | Its kind's procedure again, from `complete`'s tip |

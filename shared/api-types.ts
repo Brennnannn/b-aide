@@ -165,3 +165,69 @@ export type Carried = { kind: 'endeavor' | 'rule change' | 'commit'; title: stri
  * root's finished procedure, or Mark shipped (by you, by hand). `at` is ISO.
  */
 export type ShippedOtherwise = { how: 'carried'; root: string; procedure: string; at: string } | { how: 'by-hand'; at: string }
+
+/**
+ * A build plan, `<id>.build.md`, as the card shows it (planning/agents.md, Scoping session: the
+ * plan file). Code renders the file from `submit_plan` and parses it back; `order` is rendered,
+ * never parsed. `versions` are the revision rounds, oldest first.
+ */
+export type BuildPlan = {
+  id: string
+  title: string
+  /** The endeavor's summary, copied by code. */
+  goal: string
+  /** The scoping session's one to three sentences on how it split the work. */
+  approach: string
+  /** Which tasks start at once, and what each waiting task waits for and why. */
+  order: string[]
+  tasks: PlanTask[]
+  versions: PlanVersion[]
+}
+
+/** One task's entry. `n` is its ID's number, which continues after a cancelled build (tasks 4 to 6). */
+export type PlanTask = {
+  id: string
+  n: number
+  builds: { id: string; title: string }[]
+  files: string[]
+  rules: string[]
+  /** Derived by code from its rules. */
+  tools: string[]
+  /** Task numbers it comes after, only when the session set it. */
+  after?: number[]
+  goal: string
+  reuse: { path: string; use: string }[]
+  done: string
+  /** Fields the latest round changed, for the "changed" tag: `'added'` for a new task. */
+  changed?: string[]
+  /** Runtime, once Build plan is pressed: where this task's build is. Not in the file. */
+  run?: TaskRun
+}
+
+/**
+ * Where a task's build is (B-aide's task state, not the plan file):
+ * - `waiting`: not started; `waitingFor` says on what ("task 1", "Ledger entries to be built").
+ * - `building`: its session is running, since `startedAt` (ms since the epoch).
+ * - `checking`: the review commands at its `submit`.
+ * - `merged`: done, in `seconds`.
+ * - `failed`: its run failed (Retry); `stopped`: you stopped it (Retry); `escalated`: a rule
+ *   failed three times and waits on you (Override or Change rule).
+ * Each task's actions are on its own row, not the card's (decided 2026-12-03).
+ */
+export type TaskRun = {
+  status: 'waiting' | 'building' | 'checking' | 'merged' | 'failed' | 'stopped' | 'escalated'
+  waitingFor?: string
+  startedAt?: number
+  seconds?: number
+  stats?: RunStats
+  checks?: CheckRun[]
+  failure?: RunFailure
+  /** Escalated: which rule, in a sentence. */
+  escalation?: string
+}
+
+/**
+ * One revision round: what prompted it (your feedback, or a line code writes such as "Answers
+ * changed: Refund API"), the session's response, and what changed, computed by code.
+ */
+export type PlanVersion = { from: number; to: number; feedback?: string; prompt?: string; response?: string; changes: string[] }

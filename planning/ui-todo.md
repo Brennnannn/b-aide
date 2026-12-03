@@ -2,7 +2,7 @@
 
 Draft, 2026-11-23. The UI still to design before the dummy data comes out and the logic goes in. Gathered from [agents.md](agents.md), [rules.md](rules.md), [language.md](language.md) and [settings.md](settings.md), checked against what's built.
 
-**Order:** 1 to 5 first, because they shape the endeavor state types the logic will produce. Done as of 2026-12-03 (5b was dropped, see item 5), and item 8 too. The rest can be filled in while the logic is built.
+**Order:** 1 to 5 first, because they shape the endeavor state types the logic will produce. Done as of 2026-12-03 (5b was dropped, see item 5), and items 6 and 8 too. The rest can be filled in while the logic is built.
 
 ## 0. Notifications
 
@@ -105,7 +105,18 @@ Built 2026-12-03, needs your review. Open the root (Checkout) and pick a **Publi
 
 ## 6. Build plan detail
 
-The plan's **Approach**, then each task with its nodes, files and `after` order, and the Versions block with your feedback rounds and the session's response. The sample only lists task titles.
+Built 2026-12-03, needs your review. [agents.md](agents.md#scoping-session-the-plan-file). The plan is the card's body from the moment it's submitted until the build finishes (`src/components/endeavor/build-plan.tsx`). Types in `shared/api-types.ts` (`BuildPlan`, `PlanTask`, `TaskRun`, `PlanVersion`), samples in `src/pages/endeavors/sample-plan.ts`. To try it: open Refunds and pick **Scoping, plan submitted** or **plan revised**, or one of the three **Building, plan** situations.
+
+- **Waiting for Build plan:** what it is (3 tasks, 6 nodes), the **Approach**, the latest revision round open (your feedback, Claude's response, the changes list), the **Order**, then one collapsed row per task. A row's summary works as the file's table row: Task 1 · what it builds · file count · rules. Opening it shows Builds (linked), Files, Rules · tools, After, Goal, Reuse, Done and Other tasks build. Older rounds sit collapsed under **Versions** at the end.
+- **What changed** (decided 2026-12-03): a task the latest round touched gets a "changed" tag ("new" for an added task), and each changed field a bar beside it.
+- **While building** (decided 2026-12-03): the same rows, each with its status and time: waits for task 1, building · 1:35, running checks, merged · 10:12, failed, stopped by you, escalated to you. An open task leads with its run and folds its fields under **Plan entry**. A task that needs you starts open. Every round moves under Versions.
+- **The task's Dialogue** (decided 2026-12-03; `task-dialogue.tsx`): an escalated task's **Override** and **Change rule** open its Dialogue in the side pane, beside the plan, with that control open. It shows the turns (code's escalation line, the build session's replies, yours), then **Override**, a native form with the failing rule and a required reason (the browser blocks an empty one), then **Change rule**, which picks the rule and opens its page with `?from=` back; what's wrong is your first message to the legislator there. Then a message box to the build session. Granting writes a line into the Dialogue and the task builds again. Try it on **Building, plan (escalated, failed)**, task 1.
+- **Each task's actions are on its own row** (decided 2026-12-03), under its problem, since several tasks can need you at once: **Stop** while it builds, **Retry** after a failure or a stop, **Override** / **Change rule** under an escalation, Stop on a running check. The card's own row keeps build-wide actions only (Stop the whole build). It's `onTask(taskId, action)` on `BuildPlanBody`; the building samples respond to it.
+- Collapsing is `Disclosure`, which is native `<details>`.
+
+**Open:**
+- **Writing to a task that isn't escalated.** A task's Dialogue only exists once it's escalated, so there's no way to message a build session that's merely running. The card's message box has no task to go to during a build.
+- No **Plan build** state in the sample yet (the scoping session running before a plan exists).
 
 ## 7. `suggest_rule` in the review log
 

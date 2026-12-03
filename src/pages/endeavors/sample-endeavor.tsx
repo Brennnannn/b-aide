@@ -7,11 +7,15 @@ import { ExplorerNav } from '../../components/nav/explorer-nav'
 import type { TreeMapNode } from '../../components/tree-map/tree-map'
 import { ancestry, endeavorPath, parentId } from '../../lib/endeavor-path'
 import { projectPath } from '../../lib/projects'
-import { PaneLayout } from '../../components/pane-layout/pane-layout'
+import { PaneLayout, useSidePane } from '../../components/pane-layout/pane-layout'
+import { useLocation } from 'react-router-dom'
 import { SignOffBody, type SignOff } from '../../components/endeavor/sign-off'
 import { CheckRunsView, RunFailureView, formatElapsed } from '../../components/endeavor/run-states'
 import { ProcedureBody } from '../../components/endeavor/procedure'
-import type { Carried, Procedure, ShippedOtherwise } from '../../../shared/api-types'
+import { BuildPlanBody, type TaskAction } from '../../components/endeavor/build-plan'
+import { planBuilding, planRevised, planRunning, planSubmitted, planTrouble, task1Dialogue, task1Failing } from './sample-plan'
+import { TaskDialogue } from '../../components/endeavor/task-dialogue'
+import type { BuildPlan, Carried, Procedure, ShippedOtherwise, TaskRun } from '../../../shared/api-types'
 import {
   againCarries,
   procedureAborted,
@@ -160,15 +164,34 @@ const samples: Sample[] = [
   {
     label: 'Scoping, plan submitted',
     activity: { stage: 'scoping', state: 'solved', acting: false },
-    body: (
-      <>
-        <Line>Task 1: Refund API, ledger entries</Line>
-        <Line>Task 2: Refund emails</Line>
-        <Line>Task 3: Refund dialog</Line>
-      </>
-    ),
+    body: (link) => <BuildPlanBody plan={planSubmitted} nodeLink={link} />,
     actions: ['Build plan'],
     placeholder: 'Feedback on the plan',
+  },
+  {
+    label: 'Scoping, plan revised',
+    activity: { stage: 'scoping', state: 'solved', acting: false },
+    body: (link) => <BuildPlanBody plan={planRevised} nodeLink={link} />,
+    actions: ['Build plan'],
+    placeholder: 'Feedback on the plan',
+  },
+  {
+    label: 'Building, plan (tasks running)',
+    activity: { stage: 'building', state: 'solved', acting: true },
+    body: (link) => <SamplePlan key="running" make={planRunning} nodeLink={link} />,
+    actions: ['Stop'],
+  },
+  {
+    label: 'Building, plan (checks, merged)',
+    activity: { stage: 'building', state: 'solved', acting: true },
+    body: (link) => <SamplePlan key="checks" make={planBuilding} nodeLink={link} />,
+    actions: ['Stop'],
+  },
+  {
+    label: 'Building, plan (escalated, failed)',
+    activity: { stage: 'building', state: 'solved', acting: false, halt: 'failed' },
+    body: (link) => <SamplePlan key="trouble" make={planTrouble} nodeLink={link} />,
+    actions: [],
   },
   {
     label: 'Building, acting',
@@ -244,6 +267,63 @@ const samples: Sample[] = [
   signOffSample('Sign-off, overridden failure', { stage: 'sign-off', state: 'built', acting: false }, signOffOverridden, true),
   signOffSample('Sign-off, fix task running', { stage: 'building', state: 'built', acting: true }, signOffFixing, false),
 ]
+
+/**
+ * A building plan sample whose task actions do what code would: Stop stops that task, Retry and
+ * Override set it building again, Stop on a check sends the failure back to the session. Change
+ * rule would open the rule's page (with `?from=` back here); the sample only logs it.
+ */
+function SamplePlan({ make, nodeLink }: { make: () => BuildPlan; nodeLink: (id: string) => string }) {
+  const [plan, setPlan] = useState(make)
+  const sidePane = useSidePane()
+  const { pathname } = useLocation()
+
+  const setRun = (id: string, run: TaskRun) => setPlan((p) => ({ ...p, tasks: p.tasks.map((task) => (task.id === id ? { ...task, run } : task)) }))
+  const building = (): TaskRun => ({ status: 'building', startedAt: Date.now(), stats: { calls: 1, contextTokens: 8_000, costUsd: 0.02, turns: 1, maxTurns: 40 } })
+
+  const onTask = (id: string, action: TaskAction) => {
+    // Override and Change rule happen in the task's Dialogue, which takes over the side pane
+    if (action.kind === 'override' || action.kind === 'change-rule') {
+      const task = plan.tasks.find((t) => t.id === id)!
+      sidePane.show({
+        id: `task-dialogue:${id}`,
+        title: `Task ${task.n}’s Dialogue`,
+        content: (
+          <SampleTaskDialogue
+            key={`${id}:${action.kind}`}
+            start={action.kind}
+            ruleLink={(rule) => `/rules/project/review/${rule}?from=${encodeURIComponent(pathname)}`}
+            onOverride={() => setRun(id, building())}
+          />
+        ),
+      })
+      return
+    }
+    setRun(id, action.kind === 'stop' ? { status: 'stopped' } : building())
+  }
+  return <BuildPlanBody plan={plan} nodeLink={nodeLink} onTask={onTask} />
+}
+
+/**
+ * Task 1's Dialogue for the sample: your replies and a granted override land as turns, the way
+ * code would write them; granting also sets the task building again.
+ */
+function SampleTaskDialogue({ start, ruleLink, onOverride }: { start: 'override' | 'change-rule'; ruleLink: (rule: string) => string; onOverride: () => void }) {
+  const [turns, setTurns] = useState(task1Dialogue)
+  return (
+    <TaskDialogue
+      turns={turns}
+      failing={task1Failing}
+      start={start}
+      ruleLink={ruleLink}
+      onSend={(text) => setTurns((t) => [...t, { who: 'you', text }])}
+      onOverride={(rule, reason) => {
+        setTurns((t) => [...t, { who: 'code', text: `Override granted: ${rule} (${reason}). Task 1 is building again; review counts ${rule} as passed on its next submit.` }])
+        onOverride()
+      }}
+    />
+  )
+}
 
 /**
  * A publish procedure sample: its body is the procedure, its actions the step's controls, and
