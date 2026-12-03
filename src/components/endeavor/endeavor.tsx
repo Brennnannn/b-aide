@@ -43,6 +43,8 @@ type EndeavorProps = {
    */
   onSend?: (text: string) => void
   placeholder?: string
+  /** Full only: why the message box can't send yet (a new root missing its title); `undefined` when it can. */
+  sendBlocked?: string
   /** Full only: figures for the agent that's running, shown on a muted line under the input. */
   run?: RunStats
   /** Card and notification: the first sentence of its explanation, as the parent lists it (a notification says what it's waiting for). */
@@ -89,7 +91,7 @@ function heroStyle(heroId?: string): CSSProperties {
  * ```
  */
 export function Endeavor(props: EndeavorProps) {
-  const { mode, title, activity, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, run, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
+  const { mode, title, activity, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
   const pillColor = activityStyle(activity).color
   const progress = givenProgress ?? activityProgress(activity)
   const progressColor = PROGRESS_COLORS[progress]
@@ -217,7 +219,7 @@ export function Endeavor(props: EndeavorProps) {
             </ul>
           )}
           {actions && <Actions actions={actions} className="px-1" />}
-          {onSend && <MessageInput onSend={onSend} placeholder={placeholder} />}
+          {onSend && <MessageInput onSend={onSend} placeholder={placeholder} blocked={sendBlocked} />}
           <RunLine run={run} />
         </div>
       )}
@@ -260,11 +262,12 @@ function ChildCount({ count }: { count?: { complete: number; total: number } }) 
 
 /**
  * Full-width message box with the send chevron inset at its right edge. Enter sends,
- * Shift+Enter starts a new line, and the box grows with its text up to a few lines.
+ * Shift+Enter starts a new line, and the box grows with its text up to a few lines. `blocked`
+ * keeps what you type but won't send it, and says why on the send button.
  */
-export function MessageInput({ onSend, placeholder = 'Message' }: { onSend: (text: string) => void; placeholder?: string }) {
+export function MessageInput({ onSend, placeholder = 'Message', blocked }: { onSend: (text: string) => void; placeholder?: string; blocked?: string }) {
   const [text, setText] = useState('')
-  const canSend = text.trim().length > 0
+  const canSend = text.trim().length > 0 && !blocked
 
   const send = () => {
     if (!canSend) return
@@ -293,7 +296,7 @@ export function MessageInput({ onSend, placeholder = 'Message' }: { onSend: (tex
         type="button"
         onClick={send}
         disabled={!canSend}
-        title="Send"
+        title={blocked ?? 'Send'}
         className="absolute right-1.5 bottom-1.5 flex h-7 w-7 items-center justify-center rounded-md text-text hover:bg-hover-1 disabled:text-text-muted disabled:hover:bg-transparent transition-colors"
       >
         <ChevronRight className="h-5 w-5" />

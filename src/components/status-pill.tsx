@@ -62,7 +62,6 @@ const PUBLISH_LABELS: Record<PublishPlace['at'], (step?: number) => string> = {
   confirm: (step) => (step ? `Confirm step ${step}` : 'Confirm'),
   stopped: (step) => (step ? `Stopped at step ${step}` : 'Stopped'),
   aborted: () => 'Aborted',
-  'ship-later': () => 'Ship later',
 }
 
 /**
@@ -86,10 +85,10 @@ export const PROGRESS_LABELS: Record<Progress, string> = {
   'needs-work': 'awaiting action',
 }
 
-export function activityProgress({ stage, state, acting, publish }: EndeavorActivity): Progress {
+export function activityProgress({ stage, state, acting }: EndeavorActivity): Progress {
   if (acting) return 'working'
-  // Ship later was your choice, so nothing waits on you; an aborted procedure still does
-  if (state === 'shipped' || publish?.at === 'ship-later') return 'complete'
+  // An aborted procedure still waits on you: Publish again or Mark shipped
+  if (state === 'shipped') return 'complete'
   return !stage && state === 'built' ? 'complete' : 'needs-work'
 }
 

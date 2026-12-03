@@ -10,7 +10,7 @@ import { useStatus } from './status-context'
 
 /** One per kind of wait, on nodes of the sample tree. */
 export function sampleNotifications(project: ProjectRef): EndeavorNotification[] {
-  const link = (id: string) => endeavorPath(project, 'working', id)
+  const link = (id: string) => endeavorPath(project, id)
   const crumbs = (...titles: string[]) => [project.name, ...titles]
   return [
     { id: 'checkout.4f1a2.0c93e', title: 'Webhook router', activity: { stage: 'reviewing', state: 'solved', acting: false }, summary: 'Review finished. Sign-off is ready.', breadcrumb: crumbs('Checkout', 'Stripe backend update'), link: link('checkout.4f1a2.0c93e') },

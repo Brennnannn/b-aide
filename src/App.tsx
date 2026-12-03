@@ -4,7 +4,7 @@ import { AppShell } from './components/app-shell'
 import { SettingsProvider } from './lib/settings-context'
 import { StatusProvider } from './lib/status-context'
 import { ChooseProjectPage, ProjectsNav } from './pages/endeavors/projects-nav'
-import { EndeavorListPage, EndeavorNav } from './pages/endeavors/endeavor-nav'
+import { EndeavorNav, EndeavorPage } from './pages/endeavors/endeavor-nav'
 import { EditRulePage, NewRulePage } from './pages/rules/rule-form-page'
 import { RulesNav } from './pages/rules/rules-nav'
 import { RulesPage } from './pages/rules/rules-page'
@@ -22,9 +22,8 @@ const router = createBrowserRouter([
         path: '/endeavors/:project',
         element: <EndeavorNav />,
         children: [
-          { index: true, element: <Navigate to="working" replace /> },
-          { path: ':status', element: <EndeavorListPage /> },
-          { path: ':status/:endeavorId', element: <EndeavorListPage /> },
+          { index: true, element: <EndeavorPage /> },
+          { path: ':endeavorId', element: <EndeavorPage /> },
         ],
       },
       {

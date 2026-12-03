@@ -1,4 +1,4 @@
-import type { EndeavorStatus, ProjectRef } from '../../shared/api-types'
+import type { ProjectRef } from '../../shared/api-types'
 import { projectPath } from './projects'
 
 /**
@@ -21,7 +21,7 @@ export function parentId(id: string): string | null {
   return cut === -1 ? null : id.slice(0, cut)
 }
 
-/** The URL of an endeavor, inside the status group it's listed under. */
-export function endeavorPath(project: ProjectRef, status: EndeavorStatus, id: string) {
-  return `${projectPath(project)}/${status}/${encodeURIComponent(id)}`
+/** The URL of an endeavor (or a new root's draft). Folders aren't in it: they're only the sidebar's. */
+export function endeavorPath(project: ProjectRef, id: string) {
+  return `${projectPath(project)}/${encodeURIComponent(id)}`
 }

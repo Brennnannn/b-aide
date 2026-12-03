@@ -28,3 +28,4 @@ export * from './Forms/form-wrapper';
 export * from './Forms/form-validations';
 
 export * from './Nav/nav-item';
+export * from './Nav/nav-move';

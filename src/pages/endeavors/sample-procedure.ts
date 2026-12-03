@@ -1,4 +1,4 @@
-import type { Procedure, ProcedureStep } from '../../../shared/api-types'
+import type { Carried, Procedure, ProcedureStep, ShippedOtherwise } from '../../../shared/api-types'
 
 // TEMPORARY: sample publish procedures for designing the root's card after Sign off, one per
 // place a procedure can be. Delete once procedures are read from B-aide's state.
@@ -20,7 +20,10 @@ const base: Omit<Procedure, 'steps'> = {
   description: 'A new feature, shipped through dev to prod.',
   startedBy: 'sign-off',
   startCommit: 'e41c9a2',
-  ships: ['Checkout', 'Receipt wording (Ship later)'],
+  ships: [
+    { kind: 'endeavor', title: 'Checkout' },
+    { kind: 'endeavor', title: 'Gift cards', note: 'paused at step 3' },
+  ],
 }
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
@@ -77,13 +80,27 @@ export const procedureShipped = (): Procedure => ({
   ended: { how: 'finished', at: hoursAgo(26) },
 })
 
-/** Signed off with Ship later: the merge, and nothing else ran. */
-export const procedureShipLater = (): Procedure => ({
-  id: 'sign-off.12',
-  kind: null,
-  description: '',
-  startedBy: 'sign-off',
-  startCommit: 'e41c9a2',
-  ships: [],
-  steps: [{ kind: 'merge', text: 'Merge into complete', status: 'done', seconds: 1 }],
+/**
+ * Publish again on the aborted root: from complete's tip, no merge, and carrying what landed on
+ * complete since the abort.
+ */
+export const procedurePublishAgain = (): Procedure => ({
+  ...base,
+  id: 'publish.9',
+  startedBy: 'publish-again',
+  startCommit: 'a07d3e5',
+  ships: [{ kind: 'endeavor', title: 'Checkout', note: 'aborted' }, ...againCarries],
+  steps: feature([{}, { status: 'done', seconds: 4 }, { status: 'running', startedAt: Date.now() - 3_000 }]).slice(1),
 })
+
+/** What Publish again on the aborted root would carry besides it: what's reached complete since. */
+export const againCarries: Carried[] = [
+  { kind: 'rule change', title: 'color-tokens also covers .css files', commit: '3fd07b1' },
+  { kind: 'commit', title: 'Bump vite to 7.2', commit: '71be0c4' },
+]
+
+/** The aborted root, since carried by a later root's finished procedure. */
+export const shippedCarried: ShippedOtherwise = { how: 'carried', root: 'Gift cards', procedure: 'publish.8', at: hoursAgo(1) }
+
+/** The aborted root, since marked shipped by you. */
+export const shippedByHand: ShippedOtherwise = { how: 'by-hand', at: hoursAgo(0.5) }

@@ -6,11 +6,13 @@ import {
     useScreenSizeCtx,
     SIZE,
     type NavItemData,
+    type NavMove,
     Card,
 } from "@ui";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { InnerNavItem } from "./inner-nav-item";
 import { RailViewProvider } from "./rail-view-context";
+import { NavDragProvider, useNavDrag } from "./nav-drag";
 import { MenuToggle } from "./menu-toggle";
 
 type InnerNavBaseProps = {
@@ -19,6 +21,7 @@ type InnerNavBaseProps = {
     sideActions?: React.ReactNode[];
     children?: React.ReactNode;
     railMode?: boolean;
+    onMove?: (move: NavMove) => void;
 };
 
 type InnerNavToggleProps =
@@ -33,6 +36,7 @@ type InnerNavProps = {
     sideActions?: React.ReactNode[];
     children?: React.ReactNode;
     railMode?: boolean;
+    onMove?: (move: NavMove) => void;
 };
 
 /**
@@ -45,6 +49,7 @@ type InnerNavProps = {
  * @param {React.ReactNode[]} [sideActions] - Optional array of action components below nav items
  * @param {React.ReactNode} [children] - Rendered below the title, above the item list, at every breakpoint
  * @param {boolean} [railMode=true] - When collapsed, fall back to an icon rail instead of fully hiding
+ * @param {(move: NavMove) => void} [onMove] - Opt in to drag and drop: items with an `id` drag, and each drop is reported here for the caller to apply
  *
  * @example
  * ```tsx
@@ -60,6 +65,7 @@ export function InnerNav({
     sideActions,
     children,
     railMode = true,
+    onMove,
 }: InnerNavProps) {
     const { size } = useScreenSizeCtx();
     const [isOpen, setIsOpen] = useState(false);
@@ -81,6 +87,7 @@ export function InnerNav({
                             name={name}
                             navItems={navItems}
                             sideActions={sideActions}
+                            onMove={onMove}
                         >
                             {children}
                         </InnerNavMobileList>
@@ -102,6 +109,7 @@ export function InnerNav({
                 navItems={navItems}
                 sideActions={sideActions}
                 railMode={railMode}
+                onMove={onMove}
             >
                 {children}
             </InnerNavMenu>
@@ -140,6 +148,7 @@ export function InnerNavMenu(props: InnerNavMenuProps) {
         sideActions,
         children,
         railMode = true,
+        onMove,
     } = props;
     const { size } = useScreenSizeCtx();
     const [selfOpen, setSelfOpen] = useState<boolean>(size >= SIZE.LG);
@@ -176,6 +185,7 @@ export function InnerNavMenu(props: InnerNavMenuProps) {
                 <RailViewProvider isRail={display === "rail"}>
                     <NavListItems
                         navItems={navItems}
+                        onMove={display === "full" ? onMove : undefined}
                         listClassName="w-full flex-1 min-h-0 overflow-y-auto"
                     />
                 </RailViewProvider>
@@ -194,6 +204,7 @@ type InnerNavMobileListProps = {
     navItems: NavItemData[];
     sideActions?: React.ReactNode[];
     children?: React.ReactNode;
+    onMove?: (move: NavMove) => void;
 };
 
 /**
@@ -218,6 +229,7 @@ export function InnerNavMobileList({
     navItems = [],
     sideActions,
     children,
+    onMove,
 }: InnerNavMobileListProps) {
     return (
         <div className="absolute z-40 top-16 w-64">
@@ -228,6 +240,7 @@ export function InnerNavMobileList({
                 {children}
                 <NavListItems
                     navItems={navItems}
+                    onMove={onMove}
                     listClassName="w-full"
                 />
                 {sideActions && (
@@ -240,21 +253,49 @@ export function InnerNavMobileList({
     );
 }
 
+/**
+ * The item list. Given `onMove` (and not in rail mode), it's wrapped in drag and drop, and the
+ * space below the last item takes drops to the end of the top level.
+ */
 function NavListItems({
     navItems,
     listClassName,
+    onMove,
 }: {
     navItems: NavItemData[];
     listClassName: string;
+    onMove?: (move: NavMove) => void;
 }) {
+    const list = (
+        <NavList navItems={navItems} listClassName={listClassName} />
+    );
+    return onMove ? (
+        <NavDragProvider items={navItems} onMove={onMove}>
+            {list}
+        </NavDragProvider>
+    ) : (
+        list
+    );
+}
+
+function NavList({ navItems, listClassName }: { navItems: NavItemData[]; listClassName: string }) {
+    const drag = useNavDrag();
+    const endOver = drag?.over?.id === null;
     return (
-        <ul className={listClassName}>
+        <ul className={listClassName + (drag ? " flex flex-col" : "")}>
             {navItems.map((item) => (
                 <InnerNavItem
-                    key={item.type === "link" ? item.link : item.label}
+                    key={item.id ?? (item.type === "link" ? item.link : item.label)}
                     item={item}
                 />
             ))}
+            {drag && (
+                <li
+                    aria-hidden
+                    className={"min-h-8 flex-1 list-none" + (endOver ? " shadow-[inset_0_2px_0_var(--color-primary)]" : "")}
+                    {...drag.endProps}
+                />
+            )}
         </ul>
     );
 }

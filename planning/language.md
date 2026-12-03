@@ -38,8 +38,6 @@ Status is worked out from the files and git, not stored:
 
 A design is **fully designed** when every leaf endeavor is solved.
 
-The root endeavor also has a lifecycle that is stored: `planned` or `working`. It's the one state the tree's structure can't show.
-
 **How a root ends** (decided 2026-11-27). For any other node, built is done. For the root, everything built is when sign-off can start, so it has two more states, both worked out rather than stored, like every other state:
 
 | State | Meaning | Read from |
@@ -47,15 +45,22 @@ The root endeavor also has a lifecycle that is stored: `planned` or `working`. I
 | signed off | merged into `complete` | git: a sign-off commit on `complete` with its `B-aide-Endeavor:` trailer |
 | shipped | a finished publish procedure started from a commit that contains it | B-aide's record of procedures |
 
-Nothing is written into the root's file when it ends: that would be a commit on `complete` after shipping, unshipped itself. The project's endeavor list has three folders:
+Nothing is written into the root's file when it ends: that would be a commit on `complete` after shipping, unshipped itself. The root's pill says where it is (Dialoguing, Building, Aborted, Shipped, ...); there are no status groups (the Planned, Working and Complete groups and the stored `planned | working` lifecycle were dropped 2026-12-03 for [folders](#folders)).
 
-| Folder | Roots in it |
-|---|---|
-| **Planned** | `planned` |
-| **Working** | `working` and not shipped, including signed off and still publishing, waiting at a `confirm`, stopped at a failing step, or aborted. Its pill says which |
-| **Complete** | shipped |
+An aborted root ships by **Publish again** on its card, by riding along with a later root's procedure, or by **Mark shipped** when you shipped it by hand (decided 2026-12-03; Ship later is gone, see [agents.md](agents.md#publish)). A shipped root is read-only, read from `complete`, where its files are; it shows the same pages as any root. **It's never reopened:** a change after sign-off is a new root endeavor. **Nothing is deleted or archived:** every root stays where you put it.
 
-An aborted root moves to Complete once it ships: by **Publish again** on its card, by riding along with a later root's procedure, or by **Mark shipped** when you shipped it by hand (decided 2026-12-03; Ship later is gone, see [agents.md](agents.md#publish)). A complete root is read-only, read from `complete`, where its files are; it shows the same pages as any root. **It's never reopened:** a change after sign-off is a new root endeavor. **Nothing is deleted or archived:** every root stays in its folder.
+### Folders
+
+Decided 2026-12-03. A project's sidebar is **folders you make, and root endeavors in them**, arranged as you like: folders nest, and anything moves by dragging.
+
+- **A layout file, not file moves.** The arrangement lives in one file, `layout.json`: a flat list in display order of every folder (its ID and name) and every root (its ID), each naming its parent folder. Moving a root or a folder rewrites only this file: no endeavor file moves, so no root's branch is touched.
+- **Its own branch.** `layout.json` is committed to the project's `b-aide/layout` branch, which holds nothing else and is never merged. Code commits a move there without checking it out (git's plumbing writes the tree and commit directly) and pushes it, and fetches it when the project opens, so the layout follows you across machines. It's never on `complete`, so arranging folders is never something a publish procedure ships. Two machines' moves merge per entry; the later one wins on the same entry.
+- **New things go into the selected folder** (the highlighted one, the folder last clicked; clicking it again deselects it), or the top level. **+ Folder** adds "New folder" with its name ready to edit; double-click a folder's name to rename it. **+ Endeavor** opens a [new root](#a-new-root).
+- A root missing from `layout.json` (made on another machine before its layout synced, say) shows at the top level.
+
+### A new root
+
+Decided 2026-12-03. **+ Endeavor** opens a draft: **Title** and **Publishes as** (one of the project's publish rules, defaulting to the first) side by side, then the message box. There's no explanation field: your first message is the explanation, and sending it starts the Dialogue. Send waits until both fields are set. A draft lives only in B-aide's own state on that machine, listed as "Untitled" (or its title) where it was made. **Sending creates the root:** its slug comes from the title (made unique among the project's roots, never renamed after, since every file name starts with it), code creates its file and endeavor branch, and its Dialogue session starts on your message.
 
 Runtime state that the structure can't show either (which agent is working on a node, whether it's blocked) belongs in B-aide's own task state, not in these files.
 
@@ -117,7 +122,7 @@ Receives and verifies Stripe events. ...
 - **Child endeavors are the next heading level down and carry a full `{#id}`.** A Solution is the next heading level down, titled `Solution`, with no ID. A full ID on every heading means a grep for `checkout.4f1a2.b7d05` finds the node wherever it lives. GitHub shows `{#id}` as literal text; that's accepted, since agents and B-aide read these files far more than GitHub does, and a visible ID is easy to point at.
 - A child that lives in its own file keeps its heading in the parent, followed by one stub line: a link plus its summary.
 - Every file except the root's starts with a link to its parent. The ID already implies the parent; B-aide writes this link and checks it so plain markdown viewers can navigate up.
-- Root frontmatter also holds `lifecycle: planned | working` and `publish: <rule>`, the kind of change you picked when creating it (see [agents.md](agents.md#publish)).
+- Root frontmatter also holds `publish: <rule>`, the kind of change you picked when creating it (see [agents.md](agents.md#publish)). Where the root sits in the sidebar isn't in its file: that's `layout.json` ([Folders](#folders)).
 
 ## Splitting
 

@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, CircleDashed, FileDiff, GitMerge, Loader2, MessageSquare, ScrollText, ShieldAlert, Wrench, XCircle } from 'lucide-react'
 import { Disclosure } from '@ui'
+import type { Carried } from '../../../shared/api-types'
+import { carriedText } from './procedure'
 
 /**
  * What the sign-off page shows (planning/agents.md, Publish: the sign-off page). Everything in
@@ -10,10 +12,10 @@ import { Disclosure } from '@ui'
 export type SignOff = {
   /** The root's summary, shown first. */
   summary: string
-  /** Its publish kind (a publish rule) and that rule's steps, which run straight after the merge; `null` for Ship later. */
-  publish: { kind: string; description: string; steps: PublishStep[] } | null
-  /** Endeavors signed off but not yet shipped, which this procedure would ship too. */
-  alsoShips: { title: string; note?: string }[]
+  /** Its publish kind (a publish rule, picked when the root was made) and that rule's steps, which run straight after the merge. */
+  publish: { kind: string; description: string; steps: PublishStep[] }
+  /** Everything on `complete` that no finished procedure has carried yet, which this procedure would ship too. */
+  alsoShips: Carried[]
   /** Why Sign off can't be pressed right now, in one line; `null` when it can. */
   blocked: string | null
   checks: SignOffCheck[]
@@ -154,14 +156,8 @@ function WhatPressingDoes({ signOff }: { signOff: SignOff }) {
         title={
           <span className="font-normal">
             <span className="font-medium">Sign off</span> publishes as{' '}
-            {publish ? (
-              <>
-                <span className="font-medium">{publish.kind}</span>
-                <span className="text-text-muted"> · {publish.description}</span>
-              </>
-            ) : (
-              <span className="font-medium">Ship later</span>
-            )}
+            <span className="font-medium">{publish.kind}</span>
+            <span className="text-text-muted"> · {publish.description}</span>
           </span>
         }
       >
@@ -172,21 +168,20 @@ function WhatPressingDoes({ signOff }: { signOff: SignOff }) {
               <span className="text-xs text-text-muted">B-aide · local</span>
             </span>
           </ProcedureStep>
-          {publish?.steps.map((step, i) => (
+          {publish.steps.map((step, i) => (
             <ProcedureStep key={i} n={i + 2}>
               {step.kind === 'run' ? <code className="font-mono text-xs">{step.text}</code> : <span>Confirm: {step.text}</span>}
             </ProcedureStep>
           ))}
         </ol>
-        {!publish && <p className="text-xs text-text-muted">Nothing ships yet: it waits under the project's Publish until a procedure pushes.</p>}
-        {publish && !publish.steps.length && <p className="text-xs text-text-muted">{publish.kind} has no steps, so nothing ships yet.</p>}
+        {!publish.steps.length && <p className="text-xs text-text-muted">{publish.kind} has no steps, so nothing ships yet.</p>}
       </Disclosure>
 
       {alsoShips.length > 0 && (
         <p className="flex flex-row items-start gap-2 text-sm text-warning">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            <span className="font-medium">Also ships:</span> {alsoShips.map((e) => (e.note ? `${e.title}, ${e.note}` : e.title)).join('; ')}
+            <span className="font-medium">Also ships:</span> {alsoShips.map(carriedText).join('; ')}
           </span>
         </p>
       )}

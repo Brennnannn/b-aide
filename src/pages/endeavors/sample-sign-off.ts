@@ -137,16 +137,17 @@ const base: SignOff = {
   ],
 }
 
-/** Ready: every check passed, and a paused feature would ship with it. */
+/**
+ * Ready: every check passed, and three things on complete would ship with it: a paused feature,
+ * an accepted rule change and a commit you made by hand.
+ */
 export const signOffReady: SignOff = {
   ...base,
-  alsoShips: [{ title: 'Gift cards', note: 'paused at step 3' }],
-}
-
-/** Ship later: Sign off only merges; it waits under the project's Publish. */
-export const signOffShipLater: SignOff = {
-  ...base,
-  publish: null,
+  alsoShips: [
+    { kind: 'endeavor', title: 'Gift cards', note: 'paused at step 3' },
+    { kind: 'rule change', title: 'color-tokens also covers .css files', commit: '3fd07b1' },
+    { kind: 'commit', title: 'Bump vite to 7.2', commit: '71be0c4' },
+  ],
 }
 
 /** Preparing: checks running in the sign-off worktree, so Sign off waits. */

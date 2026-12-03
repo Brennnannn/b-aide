@@ -1,11 +1,25 @@
 type NavItemBase = {
     label: string;
     icon?: React.ReactNode;
+    /**
+     * Stable identity, unique across the whole tree. Only items with an `id` can be dragged or
+     * dropped onto, and only in a nav given `onMove` (see `NavMove`); without either, nothing drags.
+     */
+    id?: string;
+    /** Highlighted as the current item (the open page, the selected folder). */
+    active?: boolean;
+    /**
+     * Renaming in place. While `editing` is true the label is an input: Enter or leaving it calls
+     * `onRename(label)`, Escape calls `onRename(null)`. Double-clicking the label calls `onEdit`,
+     * so the caller decides when editing starts.
+     */
+    rename?: { editing: boolean; onEdit: () => void; onRename: (label: string | null) => void };
 };
 
 type NavItemLink = NavItemBase & { link: string; type: "link" };
 type NavItemAction = NavItemBase & { onClick: () => void; type: "action" };
-type NavItemNode = NavItemBase & { children: NavItemData[]; defaultOpen?: boolean; type: "node" };
+/** `onClick` fires alongside the expand toggle (selecting a folder, say). */
+type NavItemNode = NavItemBase & { children: NavItemData[]; defaultOpen?: boolean; onClick?: () => void; type: "node" };
 
 /**
  * Data shape for a navigation entry. `link` navigates, `action` fires a callback, `node`

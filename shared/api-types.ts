@@ -48,10 +48,13 @@ export type ProjectInspection = {
 }
 
 /**
- * The three ways root endeavors are grouped in the sidebar. `planned` and `working` are the
- * root's stored lifecycle; `complete` means it has been signed off into the complete branch.
+ * One row of a project's endeavor sidebar (planning/language.md, Folders): a folder you made, or
+ * a root endeavor. The whole layout is a flat list in display order, each entry naming its
+ * parent folder (`null` at the top level). It's kept in `layout.json` on the project's own
+ * `b-aide/layout` branch, so it syncs through the remote without a commit on `complete`, and a
+ * move only rewrites that file: no endeavor file ever moves. A root's title comes from its file.
  */
-export type EndeavorStatus = 'planned' | 'working' | 'complete'
+export type LayoutEntry = { id: string; parent: string | null } & ({ kind: 'folder'; name: string } | { kind: 'endeavor' })
 
 /** The stage an endeavor is in, when one is under way. See planning/agents.md. */
 /** `sign-off` is the root's alone: everything built, waiting for you to press Sign off (or preparing for it). */
@@ -69,11 +72,11 @@ export type NodeState = 'open' | 'sectioned' | 'discussing' | 'solved' | 'reopen
  * - `running`: a `run` step is going (stage `publishing`, acting).
  * - `confirm`: waiting at a `confirm` step for your Continue.
  * - `stopped`: a step failed; waiting for Retry step, Skip step or Abort.
- * - `aborted`: you aborted it. Signed off and not shipped; it waits under the project's Publish.
- * - `ship-later`: signed off with Ship later, so nothing ran; it waits the same way.
- * `step` is the step the procedure is at, counting the merge as 1.
+ * - `aborted`: you aborted it. Signed off and not shipped, until Publish again, Mark shipped, or a
+ *   later root's procedure carries it.
+ * `step` is the step the procedure is at, counting from its first (the merge, after Sign off).
  */
-export type PublishPlace = { at: 'running' | 'confirm' | 'stopped' | 'aborted' | 'ship-later'; step?: number }
+export type PublishPlace = { at: 'running' | 'confirm' | 'stopped' | 'aborted'; step?: number }
 
 /**
  * Why a run is stopped short of finishing (planning/agents.md, When a run fails):
@@ -112,8 +115,8 @@ export type RunFailure = {
 export type CheckRun = { rule: string; status: 'waiting' | 'running' | 'passed' | 'failed'; startedAt?: number; seconds?: number; output?: string }
 
 /**
- * One step of a publish procedure. Step 1 is always the sign-off merge (`merge`, B-aide's own),
- * left out when the project's Publish control started it; the rest are the rule's.
+ * One step of a publish procedure. Step 1 is the sign-off merge (`merge`, B-aide's own) when Sign
+ * off started it, and left out for Publish again; the rest are the rule's.
  * - `pending`: not reached yet. `running`: a `run` step going, since `startedAt` (ms since the epoch).
  * - `waiting`: a `confirm` step waiting for your Continue.
  * - `done`, `skipped` (you skipped it after a failure), `failed`.
@@ -135,16 +138,30 @@ export type ProcedureStep = {
 /** A publish procedure (planning/agents.md, Publish): a publish rule's steps run on `complete`. */
 export type Procedure = {
   id: string
-  /** The publish rule it runs, and that rule's description; `null` for Ship later, where only the merge runs. */
-  kind: string | null
+  /** The publish rule it runs (the root's publish kind), and that rule's description. */
+  kind: string
   description: string
-  /** Started by Sign off (with the merge as step 1), or by the project's Publish control. */
-  startedBy: 'sign-off' | 'publish'
-  /** The commit its steps work on: the sign-off commit, or complete's tip. */
+  /** Started by Sign off (with the merge as step 1), or by Publish again on an aborted root. */
+  startedBy: 'sign-off' | 'publish-again'
+  /** The commit its steps work on: the sign-off commit, or complete's tip for Publish again. */
   startCommit: string
   steps: ProcedureStep[]
-  /** Every endeavor signed off at or before the start commit and not yet shipped: what finishing it ships. */
-  ships: string[]
+  /** Everything on `complete` at the start commit that no finished procedure has carried yet: what finishing it ships. */
+  ships: Carried[]
   /** Set once it ended: finished (it shipped) or aborted, and when (ISO). */
   ended?: { how: 'finished' | 'aborted'; at: string }
 }
+
+/**
+ * Something on `complete` that no finished procedure has carried yet, so the next one that pushes
+ * ships it too (planning/agents.md, Publish: git still decides what a push carries): a root signed
+ * off and not shipped, an accepted rule change, or a commit you made on `complete` by hand.
+ * `note` says where a root is ("paused at step 3", "aborted").
+ */
+export type Carried = { kind: 'endeavor' | 'rule change' | 'commit'; title: string; note?: string; commit?: string }
+
+/**
+ * How an aborted root came to be shipped without its own procedure finishing: carried by a later
+ * root's finished procedure, or Mark shipped (by you, by hand). `at` is ISO.
+ */
+export type ShippedOtherwise = { how: 'carried'; root: string; procedure: string; at: string } | { how: 'by-hand'; at: string }

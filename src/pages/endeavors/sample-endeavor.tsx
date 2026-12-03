@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import type { EndeavorActivity, EndeavorStatus, ProjectRef, RunStats } from '../../../shared/api-types'
+import type { EndeavorActivity, ProjectRef, RunStats } from '../../../shared/api-types'
 import { ENDEAVOR_COLORS, STAGE_STYLES, activityStyle, progressWithChildren, rollUpProgress } from '../../components/status-pill'
 import { Endeavor } from '../../components/endeavor/endeavor'
 import { EndeavorMapHeader } from '../../components/endeavor/endeavor-map-header'
@@ -11,12 +11,28 @@ import { PaneLayout } from '../../components/pane-layout/pane-layout'
 import { SignOffBody, type SignOff } from '../../components/endeavor/sign-off'
 import { CheckRunsView, RunFailureView, formatElapsed } from '../../components/endeavor/run-states'
 import { ProcedureBody } from '../../components/endeavor/procedure'
-import type { Procedure } from '../../../shared/api-types'
-import { procedureAborted, procedureConfirm, procedureRunning, procedureShipLater, procedureShipped, procedureStopped } from './sample-procedure'
-import { signOffFixing, signOffOverridden, signOffPreparing, signOffReady, signOffShipLater } from './sample-sign-off'
+import type { Carried, Procedure, ShippedOtherwise } from '../../../shared/api-types'
+import {
+  againCarries,
+  procedureAborted,
+  procedureConfirm,
+  procedurePublishAgain,
+  procedureRunning,
+  procedureShipped,
+  procedureStopped,
+  shippedByHand,
+  shippedCarried,
+} from './sample-procedure'
+import { signOffFixing, signOffOverridden, signOffPreparing, signOffReady } from './sample-sign-off'
 
 // TEMPORARY: sample data for designing the endeavor card, one entry per situation it has to
 // show. Delete once endeavors are read from the project.
+
+/** The questions the actions that can't be taken back ask first (decided 2026-12-03). */
+const CONFIRMS: Record<string, string> = {
+  Abort: 'Abort the procedure? It can’t be undone, and what earlier steps did elsewhere stays.',
+  'Mark shipped': 'Mark Checkout shipped by hand? It’s recorded as yours, and can’t be undone.',
+}
 
 type Sample = {
   label: string
@@ -216,11 +232,14 @@ const samples: Sample[] = [
   procedureSample('Publishing, running step', { stage: 'publishing', state: 'signed-off', acting: true, publish: { at: 'running', step: 3 } }, procedureRunning, []),
   procedureSample('Publishing, confirm step', { stage: 'publishing', state: 'signed-off', acting: false, publish: { at: 'confirm', step: 4 } }, procedureConfirm, ['Continue', 'Abort']),
   procedureSample('Publishing, failed step', { stage: 'publishing', state: 'signed-off', acting: false, halt: 'failed', publish: { at: 'stopped', step: 2 } }, procedureStopped, ['Retry step', 'Skip step', 'Abort']),
-  procedureSample('Signed off, aborted', { stage: null, state: 'signed-off', acting: false, publish: { at: 'aborted' } }, procedureAborted, []),
-  procedureSample('Signed off, Ship later', { stage: null, state: 'signed-off', acting: false, publish: { at: 'ship-later' } }, procedureShipLater, []),
+  procedureSample('Signed off, aborted', { stage: null, state: 'signed-off', acting: false, publish: { at: 'aborted' } }, procedureAborted, ['Publish again', 'Mark shipped'], {
+    againCarries,
+  }),
+  procedureSample('Publishing again, running step', { stage: 'publishing', state: 'signed-off', acting: true, publish: { at: 'running', step: 2 } }, procedurePublishAgain, []),
   procedureSample('Shipped', { stage: null, state: 'shipped', acting: false }, procedureShipped, []),
+  procedureSample('Shipped, carried by a later root', { stage: null, state: 'shipped', acting: false }, procedureAborted, [], { shippedOtherwise: shippedCarried }),
+  procedureSample('Shipped, marked by hand', { stage: null, state: 'shipped', acting: false }, procedureAborted, [], { shippedOtherwise: shippedByHand }),
   signOffSample('Sign-off, ready', { stage: 'sign-off', state: 'built', acting: false }, signOffReady, true),
-  signOffSample('Sign-off, ship later', { stage: 'sign-off', state: 'built', acting: false }, signOffShipLater, true),
   signOffSample('Sign-off, preparing', { stage: 'sign-off', state: 'built', acting: true }, signOffPreparing, false),
   signOffSample('Sign-off, overridden failure', { stage: 'sign-off', state: 'built', acting: false }, signOffOverridden, true),
   signOffSample('Sign-off, fix task running', { stage: 'building', state: 'built', acting: true }, signOffFixing, false),
@@ -230,11 +249,13 @@ const samples: Sample[] = [
  * A publish procedure sample: its body is the procedure, its actions the step's controls, and
  * there's no message box. Stop on a running step marks it failed, as code would.
  */
-function procedureSample(label: string, activity: EndeavorActivity, make: () => Procedure, actions: string[]): Sample {
-  return { label, activity, body: <SampleProcedure key={label} make={make} />, actions, noInput: true }
+function procedureSample(label: string, activity: EndeavorActivity, make: () => Procedure, actions: string[], ending: SampleEnding = {}): Sample {
+  return { label, activity, body: <SampleProcedure key={label} make={make} {...ending} />, actions, noInput: true }
 }
 
-function SampleProcedure({ make }: { make: () => Procedure }) {
+type SampleEnding = { againCarries?: Carried[]; shippedOtherwise?: ShippedOtherwise }
+
+function SampleProcedure({ make, againCarries, shippedOtherwise }: { make: () => Procedure } & SampleEnding) {
   const [procedure, setProcedure] = useState(make)
   const stop = () =>
     setProcedure((p) => ({
@@ -252,7 +273,15 @@ function SampleProcedure({ make }: { make: () => Procedure }) {
           : s,
       ),
     }))
-  return <ProcedureBody procedure={procedure} onStop={stop} onOpenOutput={(path) => console.info('Open', path)} />
+  return (
+    <ProcedureBody
+      procedure={procedure}
+      onStop={stop}
+      onOpenOutput={(path) => console.info('Open', path)}
+      againCarries={againCarries}
+      shippedOtherwise={shippedOtherwise}
+    />
+  )
 }
 
 /**
@@ -306,6 +335,31 @@ const sampleTree: Record<string, SampleNode> = {
     activity: idle('open'),
   },
   'checkout.e81d4': { title: 'Saved cards', summary: 'Let customers keep a card on file.', activity: idle('open') },
+  // Other roots, for the sidebar's folders
+  'gift-cards': {
+    title: 'Gift cards',
+    summary: 'Sell and redeem gift cards at checkout.',
+    activity: { stage: 'publishing', state: 'signed-off', acting: false, publish: { at: 'confirm', step: 4 } },
+  },
+  onboarding: { title: 'Onboarding tour', summary: 'A first-run tour of the dashboard.', activity: { stage: 'dialogue', state: 'discussing', acting: true } },
+  search: { title: 'Order search', summary: 'Find an order by customer, amount or date.', activity: idle('open') },
+  'dark-mode': { title: 'Dark mode', summary: 'A dark theme for the dashboard.', activity: idle('shipped') },
+}
+
+/** A root's title and activity, for the sidebar. */
+export function sampleRoot(id: string): SampleNode | undefined {
+  return sampleTree[id]
+}
+
+/**
+ * Registers a root made from a draft, so it opens like the rest. Its Dialogue session starts on
+ * the first message, so it's in Dialogue with an agent running.
+ */
+export function addSampleRoot(slug: string, title: string) {
+  const node: SampleNode = { title, summary: '', activity: { stage: 'dialogue', state: 'open', acting: true } }
+  sampleTree[slug] = node
+  allNodes.push({ id: slug, parentId: null, ...node })
+  progress.set(slug, 'working')
 }
 
 /** The endeavor the sample pane opens on when the URL names none (or an unknown one). */
@@ -371,20 +425,31 @@ function childCount(id: string) {
   return { complete: children.filter((child) => progress.get(child.id) === 'complete').length, total: children.length }
 }
 
-type SampleWorkPaneProps = { project: ProjectRef; status: EndeavorStatus; id: string }
+/** A root just made: its first message went, and its Dialogue session is reading it. */
+const newRootSample: Sample = {
+  label: 'New root, Dialogue starting',
+  activity: { stage: 'dialogue', state: 'open', acting: true },
+  body: null,
+  actions: ['Stop'],
+  run: { ...run, turns: 1, maxTurns: 40, calls: 1, contextTokens: 6_200, costUsd: 0.02 },
+}
+
+type SampleWorkPaneProps = { project: ProjectRef; id: string; firstMessage?: string }
 
 /**
  * TEMPORARY: the work pane for one endeavor of the sample tree. The main card's stage comes
  * from the floating sample picker, so every situation can be tried on any endeavor.
  */
-export function SampleWorkPane({ project, status, id }: SampleWorkPaneProps) {
+export function SampleWorkPane({ project, id, firstMessage }: SampleWorkPaneProps) {
   const [index, setIndex] = useState(0)
   const [queued, setQueued] = useState<string[]>([])
-  const [sent, setSent] = useState<string[]>([])
-  const sample = samples[index] ?? samples[0]!
+  const [sent, setSent] = useState<string[]>(firstMessage ? [firstMessage] : [])
+  // A root just made from a draft opens on its own situation: your first message, the Dialogue starting
+  const list = firstMessage ? [newRootSample, ...samples] : samples
+  const sample = list[index] ?? list[0]!
   const node = sampleTree[id]!
   const parent = parentId(id)
-  const link = (target: string) => endeavorPath(project, status, target)
+  const link = (target: string) => endeavorPath(project, target)
 
   const pick = (next: number) => {
     setIndex(next)
@@ -399,7 +464,8 @@ export function SampleWorkPane({ project, status, id }: SampleWorkPaneProps) {
     ...ancestry(id).map((target) => ({ name: sampleTree[target]?.title ?? target, link: link(target) })),
   ]
 
-  const mapNodes: TreeMapNode[] = allNodes.map((node) => {
+  const root = ancestry(id)[0]!
+  const mapNodes: TreeMapNode[] = allNodes.filter((node) => ancestry(node.id)[0] === root).map((node) => {
     const nodeProgress = progress.get(node.id)!
     return {
       id: node.id,
@@ -434,7 +500,7 @@ export function SampleWorkPane({ project, status, id }: SampleWorkPaneProps) {
         className="fixed bottom-4 right-4 z-30 rounded-md border border-trim bg-background px-2 py-1 text-sm shadow"
         title="Sample situation (temporary)"
       >
-        {samples.map((s, i) => (
+        {list.map((s, i) => (
           <option key={s.label} value={i}>
             {s.label}
           </option>
@@ -460,7 +526,8 @@ export function SampleWorkPane({ project, status, id }: SampleWorkPaneProps) {
                     label: action,
                     // Sample colouring: stopping actions muted, the rest in the stage's colour
                     color: action === 'Stop' || action === 'Abort' ? 'var(--color-text-muted)' : activityStyle(sample.activity).color,
-                    onClick: () => {},
+                    confirm: CONFIRMS[action],
+                    onClick: () => console.info(action),
                   }
                 : { ...action, onClick: () => {} },
             )}

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { Ban, CheckCircle2, CircleDashed, CornerDownRight, FileText, Hand, Loader2, PackageCheck, Square, XCircle } from 'lucide-react'
-import type { Procedure, ProcedureStep } from '../../../shared/api-types'
+import { AlertTriangle, Ban, CheckCircle2, CircleDashed, CornerDownRight, FileText, Hand, Loader2, PackageCheck, Square, XCircle } from 'lucide-react'
+import type { Carried, Procedure, ProcedureStep, ShippedOtherwise } from '../../../shared/api-types'
 import { formatElapsed, useNow } from './run-states'
 
 type ProcedureBodyProps = {
@@ -9,6 +9,10 @@ type ProcedureBodyProps = {
   onStop: () => void
   /** Opens a step's whole output (kept while the procedure is open). */
   onOpenOutput: (path: string) => void
+  /** Aborted and not shipped: what else Publish again would carry, besides this root. */
+  againCarries?: Carried[]
+  /** Aborted, then shipped another way: carried by a later root, or Mark shipped. */
+  shippedOtherwise?: ShippedOtherwise
 }
 
 /**
@@ -16,40 +20,33 @@ type ProcedureBodyProps = {
  * sign-off page, so Sign off never looks available twice). What it runs and what it ships, then
  * its steps in order: the sign-off merge first, then the rule's. A running `run` step counts up
  * and has Stop; a waiting `confirm` shows its text; a failed step shows why, its last lines and
- * a link to the whole output. Continue, Retry step, Skip step and Abort are the card's actions.
+ * a link to the whole output. Continue, Retry step, Skip step and Abort are the card's actions;
+ * after an abort, Publish again and Mark shipped.
  *
  * @example
  * ```tsx
  * <ProcedureBody procedure={procedure} onStop={stop} onOpenOutput={open} />
  * ```
  */
-export function ProcedureBody({ procedure, onStop, onOpenOutput }: ProcedureBodyProps) {
+export function ProcedureBody({ procedure, onStop, onOpenOutput, againCarries, shippedOtherwise }: ProcedureBodyProps) {
   const { steps, ended } = procedure
   const done = steps.filter((s) => s.status === 'done' || s.status === 'skipped').length
 
   return (
     <div className="flex flex-col gap-4 pb-2">
       <div className="flex flex-col gap-1">
-        {procedure.kind === null ? (
-          <p className="text-sm">
-            <span className="font-medium">Signed off with Ship later.</span>{' '}
-            <span className="text-text-muted">
-              Nothing runs now. It waits under the project’s Publish, and ships with the next procedure that pushes.
-            </span>
-          </p>
-        ) : (
-          <p className="text-sm">
-            <span className="font-medium">{headline(procedure)}</span>
-            <span className="text-text-muted"> · {procedure.description}</span>
-          </p>
-        )}
+        <p className="text-sm">
+          <span className="font-medium">{headline(procedure)}</span>
+          <span className="text-text-muted"> · {procedure.description}</span>
+        </p>
         <p className="text-xs text-text-muted">
-          From <code className="font-mono">{procedure.startCommit}</code> · {done} of {steps.length} steps done
-          {procedure.ships.length > 0 && <> · ships {procedure.ships.join(', ')}</>}
+          From <code className="font-mono">{procedure.startCommit}</code>
+          {procedure.startedBy === 'publish-again' && ' (complete’s tip)'} · {done} of {steps.length} steps done
+          {procedure.ships.length > 0 && <> · ships {procedure.ships.map(carriedText).join('; ')}</>}
         </p>
       </div>
 
-      <Ending procedure={procedure} />
+      <Ending procedure={procedure} againCarries={againCarries} shippedOtherwise={shippedOtherwise} />
 
       <ol className="flex flex-col gap-2">
         {steps.map((step, i) => (
@@ -62,29 +59,85 @@ export function ProcedureBody({ procedure, onStop, onOpenOutput }: ProcedureBody
 
 /** What the procedure is doing, or did, as the body's first words. */
 function headline({ startedBy, kind, ended }: Procedure) {
-  const signedOff = startedBy === 'sign-off' ? 'Signed off, ' : ''
-  if (ended?.how === 'finished') return `${signedOff}shipped as ${kind}`.replace(/^s/, 'S')
-  if (ended?.how === 'aborted') return `${signedOff}${kind} procedure aborted`.replace(/^s/, 'S')
-  return `${signedOff}publishing as ${kind}`.replace(/^p/, 'P')
+  const lead = startedBy === 'sign-off' ? 'Signed off, ' : 'Published again, '
+  if (ended?.how === 'finished') return `${lead}shipped as ${kind}`
+  if (ended?.how === 'aborted') return `${lead}${kind} procedure aborted`
+  return startedBy === 'sign-off' ? `Signed off, publishing as ${kind}` : `Publishing again as ${kind}`
 }
 
-/** One line once the procedure has ended: shipped, or aborted and waiting under Publish. */
-function Ending({ procedure }: { procedure: Procedure }) {
+/**
+ * How a carried item reads in a list: a root by its title (and where it is), a rule change or a
+ * hand commit by what it is.
+ *
+ * @example
+ * ```ts
+ * carriedText({ kind: 'endeavor', title: 'Gift cards', note: 'paused at step 3' }) // 'Gift cards, paused at step 3'
+ * carriedText({ kind: 'commit', title: 'Bump vite', commit: '71be0c4' }) // 'your commit 71be0c4 “Bump vite”'
+ * ```
+ */
+export function carriedText({ kind, title, note, commit }: Carried) {
+  if (kind === 'rule change') return `rule change: ${title}`
+  if (kind === 'commit') return `your commit ${commit ?? ''} “${title}”`.replace('  ', ' ')
+  return note ? `${title}, ${note}` : title
+}
+
+const formatWhen = (iso: string) => new Date(iso).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
+
+type EndingProps = { procedure: Procedure; againCarries?: Carried[]; shippedOtherwise?: ShippedOtherwise }
+
+/**
+ * One line once the procedure has ended: shipped; or aborted, with what Publish again would also
+ * carry; or aborted and since shipped another way.
+ */
+function Ending({ procedure, againCarries = [], shippedOtherwise }: EndingProps) {
   if (!procedure.ended) return null
-  const when = new Date(procedure.ended.at).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
-  return procedure.ended.how === 'finished' ? (
-    <p className="flex flex-row items-start gap-2 text-sm">
-      <PackageCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-      <span>Shipped {when}. The root has moved to Complete.</span>
-    </p>
-  ) : (
-    <p className="flex flex-row items-start gap-2 text-sm">
-      <Ban className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
-      <span>
-        Aborted {when}. It stays signed off and not shipped, and waits under the project’s Publish for the next procedure that pushes. What earlier steps
-        did elsewhere (pushes, pull requests) stays as it is.
-      </span>
-    </p>
+  const when = formatWhen(procedure.ended.at)
+  if (procedure.ended.how === 'finished') {
+    return (
+      <p className="flex flex-row items-start gap-2 text-sm">
+        <PackageCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+        <span>Shipped {when}.</span>
+      </p>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="flex flex-row items-start gap-2 text-sm">
+        <Ban className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
+        <span>
+          Aborted {when}. What earlier steps did elsewhere (pushes, pull requests) stays as it is.
+          {!shippedOtherwise && (
+            <span className="text-text-muted">
+              {' '}
+              It stays signed off and not shipped until you Publish again or Mark shipped, or a later root’s procedure carries it.
+            </span>
+          )}
+        </span>
+      </p>
+      {!shippedOtherwise && againCarries.length > 0 && (
+        <p className="flex flex-row items-start gap-2 text-sm text-warning">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            <span className="font-medium">Publish again also ships:</span> {againCarries.map(carriedText).join('; ')}
+          </span>
+        </p>
+      )}
+      {shippedOtherwise && (
+        <p className="flex flex-row items-start gap-2 text-sm">
+          <PackageCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+          <span>
+            {shippedOtherwise.how === 'carried' ? (
+              <>
+                Shipped {formatWhen(shippedOtherwise.at)}, carried by {shippedOtherwise.root}’s procedure (
+                <code className="font-mono text-xs">{shippedOtherwise.procedure}</code>).
+              </>
+            ) : (
+              <>Marked shipped by you {formatWhen(shippedOtherwise.at)}.</>
+            )}
+          </span>
+        </p>
+      )}
+    </div>
   )
 }
 

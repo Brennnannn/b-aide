@@ -108,6 +108,17 @@ const SAMPLE_RULES: Rule[] = [
       { type: 'run', text: 'git fetch origin && git merge --no-ff origin/prod' },
     ],
   },
+  {
+    type: 'publish',
+    name: 'hotfix',
+    description: 'An urgent fix, pushed straight to prod.',
+    project: PROJECT,
+    ...mechanical,
+    steps: [
+      { type: 'confirm', text: 'Ship now?' },
+      { type: 'run', text: 'git push origin HEAD:prod' },
+    ],
+  },
 ]
 
 /**
