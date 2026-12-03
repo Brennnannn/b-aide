@@ -212,7 +212,8 @@ export function NotificationTray() {
       aria-live="polite"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="fixed bottom-4 right-4 z-50 w-[22rem] max-w-[calc(100vw-2rem)] transition-[height] duration-300"
+      // Above the terminal panel when it's open (it sets --terminal-height)
+      className="fixed bottom-[calc(1rem+var(--terminal-height,0px))] right-4 z-50 w-[22rem] max-w-[calc(100vw-2rem)] transition-[height] duration-300"
       style={{ height: trayHeight, pointerEvents: staying.length && !suspended ? 'auto' : 'none', visibility: suspended ? 'hidden' : undefined }}
     >
       {ordered.map((toast) => {

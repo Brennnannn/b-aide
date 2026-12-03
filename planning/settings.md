@@ -137,6 +137,7 @@ The per-agent Usage view (turns, cost and cache evidence beside each setting) is
 | Settings | Ctrl+, | Global |
 | First child | Ctrl+Tab | Endeavors pane focused |
 | Parent | Ctrl+Shift+Tab | Endeavors pane focused |
+| Terminal panel | Ctrl+` | Global |
 
 - **Freeing keys from Electron's menu:** `main.ts` already removes Minimize so Ctrl+M reaches the page. Do the same for View > Reload (Ctrl+R). Keep Ctrl+Shift+R (force reload) for development only.
 - **Ctrl+S is unbound.** Everyone expects it to mean Save, so it shouldn't jump to a page.

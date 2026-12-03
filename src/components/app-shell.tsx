@@ -9,6 +9,7 @@ import { PageOrStandalone, SidePaneProvider } from './pane-layout/pane-layout'
 import { useSampleNotifications } from '../lib/sample-notifications'
 import { useKeybind } from '../lib/settings-context'
 import { useStatus } from '../lib/status-context'
+import { TerminalPanel } from './terminal/terminal-panel'
 
 const mainNav = [
   navLink({ link: '/endeavors', label: 'Endeavors', icon: <ListTodo /> }),
@@ -20,7 +21,8 @@ const mainNav = [
  * The outermost layout every page renders inside: the nav bar (which is also the window's
  * title bar, see `OuterNav`), then the route. Until setup is complete (Claude CLI signed in,
  * project folder chosen) every route redirects to /setup. Once it is, `/` opens Endeavors.
- * The notification tray floats over every page (`NotificationTray`). Pages split their work
+ * The notification tray floats over every page (`NotificationTray`), and the terminal panel
+ * (`TerminalPanel`) sits under the work area, pulled up from the bottom edge or with Ctrl+`. Pages split their work
  * area with `PaneLayout`, whose side pane things like the notification history can take over.
  *
  * The nav bar's center slot belongs to the current page: pages fill it with `<NavCenter>`.
@@ -47,6 +49,7 @@ export function AppShell() {
             <main className="flex-1 min-h-0 overflow-y-auto">
               <PageOrStandalone page={<Outlet />} pathname={pathname} />
             </main>
+            {status?.ready && <TerminalPanel />}
           </div>
           <NotificationTray />
         </SidePaneProvider>

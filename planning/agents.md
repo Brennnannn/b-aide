@@ -663,7 +663,7 @@ Sections revised 2026-11-27: four lower sections became three, since two showed 
 - **Request fix:** you describe something wrong that the checks missed; code makes it a fix task briefed with your words, the same mechanism as a failing check at sign-off.
 - **Opening a Dialogue on a node** from the tree, as anywhere, when the design is wrong rather than the code.
 
-**Left out:** review notes from earlier rounds (they were about intermediate states, settled in the code), and token cost per task (it belongs on the endeavor's stats, not the go/no-go page). **Not yet: trying the endeavor before pressing.** Follow-up (noted 2026-11-27): a VS Code-style terminal panel that pulls up inside B-aide, opened in the endeavor worktree (or any worktree), where you run the app or anything else yourself. It replaces the idea of a "Try it" button with a project start command. To design. Until then, file links in the page open the endeavor worktree's files (see [language.md](language.md#links-to-files)).
+**Left out:** review notes from earlier rounds (they were about intermediate states, settled in the code), and token cost per task (it belongs on the endeavor's stats, not the go/no-go page). **Trying the endeavor before pressing:** the terminal panel (designed 2026-12-03, see [ui-todo.md](ui-todo.md)), pulled up from the bottom edge or with Ctrl+`, opens in the worktree of what you're looking at: on the root, the endeavor worktree, with its `$PORT`, where you run the app or anything else yourself. It replaces the idea of a "Try it" button with a project start command. Until then, file links in the page open the endeavor worktree's files (see [language.md](language.md#links-to-files)).
 
 ## Vocabulary
 

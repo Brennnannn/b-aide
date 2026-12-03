@@ -171,7 +171,20 @@ Built 2026-12-03, needs your review. Design in [agents.md](agents.md#measuring-a
 
 ## 10. Terminal panel
 
-Follow-up, noted 2026-11-27; to design. A VS Code-style terminal that pulls up inside B-aide, opened in a worktree (the endeavor's from the sign-off page, a task's from its card), so you can run the app or anything else before signing off. It replaces the "Try it" button idea (a project start command); see agents.md, the sign-off page's "Not yet".
+Built 2026-12-03, needs your review (`src/components/terminal/`). It replaces the "Try it" button idea (a project start command); see agents.md, the sign-off page's "Not yet".
+
+- **A bottom panel on every page** (decided 2026-12-03), under the work area, VS Code style. Open it with **Ctrl+`** (a keybind in Settings > Keybinds) or by **dragging up from the window's bottom edge**. Drag its top edge to resize; drag it below 80px to close it. The chevron (or Ctrl+` again) hides it; terminals keep running while it's hidden.
+- **No buttons to open one** (decided 2026-12-03): it always lands in the worktree of what you're looking at. That's the open endeavor's worktree (`~/.b-aide/wt/<root>`, with that worktree's `$PORT`), or the project folder on Rules and Settings. It reuses a terminal already in that worktree rather than starting another; **+** starts another there.
+- **Tabs, one per terminal**, named for the worktree ("Checkout · endeavor"), each with an X.
+- **Unused terminals close when you leave the page** (decided 2026-12-03): one you haven't typed in shows its name in italics, like an editor's preview tab. Leaving the page it was opened on closes it. Once you've run a command it stays until you close its tab.
+- The notification tray moves up above the panel (the panel sets `--terminal-height`).
+- **Rendering** (decided 2026-12-03): a scripted sample for now, a `<pre>` and a command line (`pnpm dev`, `git status`, `git log`, `ls`, `clear`). The real one will run a shell in the worktree through node-pty (a native module rebuilt for Electron) and draw it with xterm.js. Neither is a dependency yet.
+
+**Open:**
+- **A task's worktree.** While a task builds a node, the node's page could open the task's worktree instead of the endeavor's; today it's always the root's.
+- **When B-aide removes a worktree** (a task merged, an endeavor signed off) with a terminal still running in it: end it and mark the tab, or ask first.
+- **Links in output** (`http://localhost:5188/`) could open in the browser.
+- Hot reload can leave two copies of the terminal store in dev; a full reload fixes it.
 
 ## Docs and code that disagree
 
