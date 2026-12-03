@@ -211,7 +211,7 @@ export const AGENTS: AgentDefinition[] = [
 
 // ---- Keybinds ----
 
-export type KeybindAction = 'toggleMap' | 'fitMap' | 'rules' | 'endeavors' | 'settings' | 'firstChild' | 'parent' | 'terminal'
+export type KeybindAction = 'toggleMap' | 'fitMap' | 'rules' | 'endeavors' | 'settings' | 'firstChild' | 'parent' | 'terminal' | 'history'
 
 export type KeybindDefinition = { action: KeybindAction; label: string; scope: string; defaultKeys: string }
 
@@ -224,6 +224,7 @@ export const KEYBINDS: KeybindDefinition[] = [
   { action: 'firstChild', label: 'First child', scope: 'Endeavors pane focused', defaultKeys: 'Ctrl+Tab' },
   { action: 'parent', label: 'Parent', scope: 'Endeavors pane focused', defaultKeys: 'Ctrl+Shift+Tab' },
   { action: 'terminal', label: 'Terminal', scope: 'Global', defaultKeys: 'Ctrl+`' },
+  { action: 'history', label: 'Notification history', scope: 'Global', defaultKeys: 'Ctrl+H' },
 ]
 
 const CODE_KEYS: Record<string, string> = {

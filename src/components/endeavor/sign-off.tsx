@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, CircleDashed, FileDiff, GitMerge, Loader2, MessageSquare, ScrollText, ShieldAlert, Wrench, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, CircleDashed, FileDiff, GitMerge, Loader2, MessageSquare, ScrollText, ShieldAlert, Square, Wrench, XCircle } from 'lucide-react'
 import { Disclosure } from '@ui'
 import type { Carried } from '../../../shared/api-types'
 import { carriedText } from './procedure'
+import { formatElapsed, useNow } from './run-states'
 
 /**
  * What the sign-off page shows (planning/agents.md, Publish: the sign-off page). Everything in
@@ -38,8 +39,10 @@ export type FileChange = { path: string; added: number; removed: number }
 export type SignOffCheck = {
   rule: string
   status: 'passed' | 'failed' | 'overridden' | 'running' | 'waiting'
-  /** Finished: how long it took. Running: how long so far. */
+  /** Finished: how long it took. */
   seconds?: number
+  /** Running: when it started (ms since the epoch), so its time counts up. */
+  startedAt?: number
   /** Overridden: where you granted it and why. */
   override?: { task: string; reason: string }
   /** Failed or overridden: the last lines of its output. */
@@ -67,6 +70,8 @@ type SignOffBodyProps = {
   nodeLink: (id: string) => string
   /** Fix instead, on an overridden failure. */
   onFixInstead: (rule: string) => void
+  /** Stop on a running check: it fails with its output so far, and becomes a fix task like any failure. */
+  onStopCheck?: (rule: string) => void
 }
 
 /**
@@ -75,7 +80,7 @@ type SignOffBodyProps = {
  * (with the tangential changes they ran alongside) last, never hidden. Sign off is the card's action and Request fix its message
  * box, so the body holds only what to judge, plus Fix instead on an overridden failure.
  */
-export function SignOffBody({ signOff, nodeLink, onFixInstead }: SignOffBodyProps) {
+export function SignOffBody({ signOff, nodeLink, onFixInstead, onStopCheck = () => {} }: SignOffBodyProps) {
   const { deliverables, worthReviewing } = signOff
   const totals = deliverables.reduce((sum, f) => ({ added: sum.added + f.added, removed: sum.removed + f.removed }), { added: 0, removed: 0 })
 
@@ -108,7 +113,7 @@ export function SignOffBody({ signOff, nodeLink, onFixInstead }: SignOffBodyProp
       </div>
 
       <div className="flex flex-col gap-2">
-        <Checks checks={signOff.checks} onFixInstead={onFixInstead} />
+        <Checks checks={signOff.checks} onFixInstead={onFixInstead} onStopCheck={onStopCheck} />
         <Tangential changes={signOff.tangential} />
       </div>
     </div>
@@ -206,8 +211,13 @@ const CHECK_ICONS = {
   waiting: <CircleDashed className="h-4 w-4 shrink-0 text-text-muted" />,
 }
 
-/** 2. Every review command from the clean run. All passed collapses to one line. */
-function Checks({ checks, onFixInstead }: { checks: SignOffCheck[]; onFixInstead: (rule: string) => void }) {
+/**
+ * 2. Every review command from the clean run. All passed collapses to one line. A running one
+ * counts up and has Stop (checks have no time limit, so only you can end one): it fails with its
+ * output so far and becomes a fix task, as a failure while preparing does.
+ */
+function Checks({ checks, onFixInstead, onStopCheck }: { checks: SignOffCheck[]; onFixInstead: (rule: string) => void; onStopCheck: (rule: string) => void }) {
+  const now = useNow()
   if (checks.every((c) => c.status === 'passed')) {
     return (
       <p className="flex flex-row items-center gap-2 text-sm">
@@ -225,10 +235,26 @@ function Checks({ checks, onFixInstead }: { checks: SignOffCheck[]; onFixInstead
             <div className="flex flex-row items-center gap-2 text-sm">
               {CHECK_ICONS[check.status]}
               <span className="font-mono text-xs">{check.rule}</span>
-              <span className="ml-auto text-xs text-text-muted">
-                {check.status === 'waiting' ? 'waiting' : check.seconds !== undefined && `${check.seconds}s`}
+              <span className="ml-auto text-xs text-text-muted tabular-nums">
+                {check.status === 'waiting'
+                  ? 'waiting'
+                  : check.status === 'running' && check.startedAt !== undefined
+                    ? formatElapsed((now - check.startedAt) / 1000)
+                    : check.seconds !== undefined && formatElapsed(check.seconds)}
               </span>
+              {check.status === 'running' && (
+                <button
+                  type="button"
+                  onClick={() => onStopCheck(check.rule)}
+                  title={`Stop ${check.rule}: it fails with its output so far and becomes a fix task`}
+                  className="flex flex-row items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-text-muted hover:bg-hover-1 hover:text-text transition-colors"
+                >
+                  <Square className="h-3 w-3" />
+                  Stop
+                </button>
+              )}
             </div>
+            {check.status === 'failed' && check.output && <div className="pl-6"><Output text={check.output} /></div>}
             {check.status === 'failed' && check.fixTask && (
               <p className="flex flex-row items-center gap-1.5 pl-6 text-xs text-text-muted">
                 <Wrench className="h-3.5 w-3.5" />

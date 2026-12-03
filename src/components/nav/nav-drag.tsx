@@ -40,6 +40,12 @@ type NavDragProviderProps = {
  * the top level. A drop that would put a node inside itself isn't offered. The nav only reports
  * the move through `onMove`: the caller owns the tree and applies it (`applyNavMove` helps).
  *
+ * TODO: a keyboard way to move items. There's none today, so moving needs a pointer. One way:
+ * with a row focused, Alt+Up / Alt+Down moves it past its neighbour, Alt+Right puts it at the end
+ * of the node above it, Alt+Left moves it out to just after its parent. Each is a `NavMove`
+ * through the same `onMove` (resolved with `resolveNavDrop`), so callers change nothing, and an
+ * `aria-live` line says where it landed ("Gift cards moved into Payments, 2 of 2").
+ *
  * @example
  * ```tsx
  * <NavDragProvider items={navItems} onMove={(move) => setEntries((e) => applyNavMove(e, move))}>…</NavDragProvider>

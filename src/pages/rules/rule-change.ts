@@ -1,3 +1,4 @@
+import type { RunFailure } from '../../../shared/api-types'
 import type { RuleField, RuleForm } from './rule'
 
 /**
@@ -25,6 +26,8 @@ export type RuleChange = {
   untried: boolean
   /** The last `try_rule` on the current code failed: what failed, for the note beside Save. */
   failsOnCurrent?: string
+  /** The legislator's last run failed (turn limit, crash): what happened, for Retry. */
+  failed?: RunFailure
 }
 
 /** Edits to a mechanical review rule's command can be tried; nothing else can (a publish try would push). */

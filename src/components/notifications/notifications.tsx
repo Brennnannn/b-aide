@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { useLocation, useNavigate } from 'react-router-dom'
 import { formatDistanceToNowStrict } from 'date-fns'
 import type { EndeavorActivity } from '../../../shared/api-types'
-import { useSettings } from '../../lib/settings-context'
+import { useKeybind, useSettings } from '../../lib/settings-context'
 import { playNotificationSound } from '../../lib/notification-sound'
 import { Endeavor } from '../endeavor/endeavor'
 import { useSidePane } from '../pane-layout/pane-layout'
@@ -174,7 +174,8 @@ function useDocumentHidden() {
  * down their 20 seconds, so a waiting card starts its own once it moves up, and every card gets
  * its moment on screen. Hovering spreads every card into a column with Clear all and View history
  * under it, and pauses every card's 20 seconds (so does the window being hidden). View history
- * opens the history in the side pane; while it's open the tray hides, with every card paused.
+ * (or Ctrl+H) opens the history in the side pane; while it's open the tray hides, with every card
+ * paused. Ctrl+H again closes it.
  * New cards slide up from below; dismissed and expired ones slide out to the right.
  */
 export function NotificationTray() {
@@ -183,6 +184,8 @@ export function NotificationTray() {
   const sidePane = useSidePane()
   const suspended = sidePane.current?.id === HISTORY_ID
   const onViewHistory = () => sidePane.show({ id: HISTORY_ID, title: 'Notifications', actions: <ClearHistoryButton />, content: <NotificationHistory /> })
+  // Ctrl+H (Settings > Keybinds) opens the history, and closes it when it's open
+  useKeybind('history', () => (suspended ? sidePane.close() : onViewHistory()))
 
   const [hovered, setHovered] = useState(false)
   const hidden = useDocumentHidden()

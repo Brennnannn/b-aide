@@ -19,7 +19,7 @@ Built 2026-11-23, reviewed and revised 2026-11-25. It's in `src/components/notif
   - A node notified again replaces its card rather than stacking a second one. The history keeps both.
   - `dismiss(id)` takes a card out of the tray once the node stops awaiting (you acted on it elsewhere). It stays in the history.
 - **Open:**
-  - History is only reachable from the hovered tray, so once every card has gone there's no way in. A second entry point (e.g. a bell in the title bar) comes later.
+  - **Ctrl+H opens the history** (decided 2026-12-03; a keybind in Settings > Keybinds), and closes it when it's open, so it's reachable after every card has gone. View history in the hovered tray still works.
   - Should a history entry show that its node has since been handled?
 - **When the logic lands:** fire `notify` when a node's progress moves to awaiting action, with its breadcrumb, call `dismiss` when it leaves, and remove the sample data and the test button.
 
@@ -42,8 +42,8 @@ Built 2026-11-25, needs your review. Setup is a column of three Settings section
 - **Set up is a sample:** it registers the folder with B-aide (`PUT /api/project`) but doesn't write the `Instantiate B-aide` commit yet. It remembers what it "set up" until the app reloads.
 
 **Open:**
-- **How an edited setup command saves.** Every other field saves as you type, but this one becomes a commit of `b-aide/settings.json` on the complete branch once the project is set up. For now it saves like the rest, and only to B-aide's settings.
-- Accounts on Setup is the whole section (the Connect pane and the list). It could be just the Connect pane.
+- **How an edited setup command saves** (decided 2026-12-03): before Set up, an edit rides in the Set up commit. Once the project is set up, the field is a draft: editing shows **Commit** (one commit of `b-aide/settings.json` to the complete branch, as you) and **Discard**; clearing it and committing goes back to the suggestion. TEMPORARY: Commit only updates B-aide's saved settings. Not checked in the preview yet (the sample folder isn't a set-up repo).
+- Accounts on Setup is the whole section (the Connect pane and the list), and stays that way (decided 2026-12-03): you add one, and more if you want.
 
 ## 2. Sign-off page
 
@@ -72,7 +72,7 @@ Built 2026-12-03, needs your review. It's the rule's own page in the Rules tab (
 - **Rule cards** get an "Open change" badge.
 - `Alert` is new in `@ui`.
 
-**Not built:** a Stop control for a long `try_rule` run, and Retry after a failed run. Both are designed in agents.md and left out for now.
+- **Stop and Retry** (built 2026-12-03): while the legislator tries a command, the chat shows it with its time and **Stop** (the legislator can't read a message until the command returns, so it's a control). Stopping ends its turn with what that means. A failed run shows what happened with **Retry**, and the header says Failed. Try Stop on Review › typecheck (send any message), Retry on Build › ui.
 
 ## 4. Run states on the endeavor card
 
@@ -83,7 +83,7 @@ Built 2026-12-03, needs your review. Pick a **Building** situation from the samp
 - **Running checks:** the review commands at a task's `submit`, one row each with its status and time. A running one counts up and has **Stop**, which fails that rule with its output so far; a failed one shows its output.
 - **Queued:** gone. `limits.maxConcurrentSessions` was removed 2026-12-03, so nothing waits for a slot; add a limit back if parallel runs turn out to burn usage too fast.
 
-**Open:** sign-off's own check list (preparing) has no Stop yet; it could use `CheckRunsView`.
+- **Stop on sign-off's checks** (built 2026-12-03): a running check counts up and has **Stop**; it fails with its output so far and becomes a fix task, like any failure while preparing, and the next check starts. Try it on **Sign-off, preparing**.
 
 ## 5. Publish steps
 
@@ -147,7 +147,7 @@ Built 2026-12-03, needs your review. Design in [language.md](language.md#folders
 - **Deleting** (decided 2026-12-03): hovering a folder or a draft shows an X at the row's right. It asks first with `window.confirm` (Electron's own message box): "Delete Growth folder? All contents will be moved to the parent." Deleting a folder moves what was in it up to its parent, in the folder's place; anything deeper keeps its own folders. Deleting a draft just drops it (nothing was made), and leaves its page if it was open. Roots have no X: nothing is deleted. It's `remove: { confirm, onRemove }` on a nav item, so any sidebar can offer it.
 
 **Open:**
-- Drag and drop has no keyboard path yet (move up / down / into with keys).
+- Drag and drop has no keyboard path yet: none today, noted as a TODO in `nav-drag.tsx` with a proposal (Alt+arrows, reported through the same `onMove`).
 - Scrolling while dragging in a long sidebar: Chromium (and so Electron) should scroll a scrollable box when a drag nears its edge on its own; not yet tried with a sidebar long enough. If it doesn't, the nav's drag provider scrolls the list itself near its edges.
 - Hot reload can reset the sample tree while the layout survives, so a root made in this session shows by its slug. Dev only.
 
@@ -188,4 +188,4 @@ Built 2026-12-03, needs your review (`src/components/terminal/`). It replaces th
 
 ## Docs and code that disagree
 
-- **The setup route.** The README says setup happens at `/settings`; the code and language.md use `/setup`.
+- Nothing known. (The README's `/settings` for setup was fixed to `/setup` 2026-12-03.)

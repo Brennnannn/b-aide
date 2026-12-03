@@ -36,6 +36,17 @@ const SAMPLE_CHANGES: Record<string, SampleChange> = {
       },
     ],
   },
+  // Its last run crashed partway through: Retry
+  'build:ui': {
+    untried: false,
+    edit: (form) => form,
+    turns: [{ kind: 'you', text: 'Also check each changed page at 768px, the tablet width.', youEdited: [] }],
+    failed: {
+      reason: 'crash',
+      detail: 'its session exited partway through its turn (exit code 1)',
+      output: 'Read b-aide/rules/build/ui/SKILL.md\nRead src/pages/orders/OrderDetail.tsx\nAPI Error: Connection reset (ECONNRESET)',
+    },
+  },
   // Started from the rules tab, fails on the current code
   'review:typecheck': {
     untried: false,

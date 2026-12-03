@@ -155,7 +155,7 @@ export const signOffPreparing: SignOff = {
   ...base,
   blocked: 'Preparing: running checks (3 of 7)',
   checks: allPassed.map((check, i) =>
-    i < 3 ? check : i === 3 ? { ...check, status: 'running', seconds: 14 } : { ...check, status: 'waiting', seconds: undefined },
+    i < 3 ? check : i === 3 ? { ...check, status: 'running', seconds: undefined, startedAt: Date.now() - 14_000 } : { ...check, status: 'waiting', seconds: undefined },
   ),
 }
 

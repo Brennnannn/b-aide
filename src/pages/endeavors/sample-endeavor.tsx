@@ -405,10 +405,37 @@ function signOffSample(label: string, activity: EndeavorActivity, signOff: SignO
   return {
     label,
     activity,
-    body: (link) => <SignOffBody signOff={signOff} nodeLink={link} onFixInstead={() => {}} />,
+    body: (link) => <SampleSignOff key={label} initial={signOff} nodeLink={link} />,
     actions: canSignOff ? [{ label: 'Sign off', color: 'var(--color-success)' }] : [],
     placeholder: 'Something the checks missed? Describe it to request a fix',
   }
+}
+
+/**
+ * A sign-off sample whose Stop does what code would: the check fails with its output so far and
+ * becomes a fix task, and the next check starts.
+ */
+function SampleSignOff({ initial, nodeLink }: { initial: SignOff; nodeLink: (id: string) => string }) {
+  const [signOff, setSignOff] = useState(initial)
+  const onStopCheck = (rule: string) =>
+    setSignOff((s) => {
+      const at = s.checks.findIndex((check) => check.rule === rule)
+      const checks = s.checks.map((check, i) => {
+        if (i === at)
+          return {
+            ...check,
+            status: 'failed' as const,
+            seconds: check.startedAt ? (Date.now() - check.startedAt) / 1000 : undefined,
+            startedAt: undefined,
+            output: `Stopped by you after ${Math.round((Date.now() - (check.startedAt ?? Date.now())) / 1000)}s.`,
+            fixTask: { id: 'checkout.fix.1', status: 'running' as const },
+          }
+        if (i === at + 1 && check.status === 'waiting') return { ...check, status: 'running' as const, startedAt: Date.now() }
+        return check
+      })
+      return { ...s, checks }
+    })
+  return <SignOffBody signOff={signOff} nodeLink={nodeLink} onFixInstead={() => {}} onStopCheck={onStopCheck} />
 }
 
 type SampleNode = { title: string; summary: string; activity: EndeavorActivity }

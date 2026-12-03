@@ -156,14 +156,26 @@ function ProjectFields({ surface }: { surface: SettingsSurface }) {
                   />
                 </div>
                 <div className="sm:basis-1/2 min-w-0 flex flex-col gap-1">
-                  <FormField
-                    fieldName={path('setupCommand')}
-                    label="Setup command"
-                    info="Runs in every worktree B-aide makes, so agents can use the project's tools. Re-runs when a task edits the manifest or lockfile."
-                    placeholder={inspection.suggestedSetupCommand || 'None'}
-                    className="p-2 font-mono text-sm"
-                  />
-                  <SetupCommandHint inspection={inspection} edited={project.setupCommand.trim() !== ''} onReset={() => setFormField(path('setupCommand'), '')} />
+                  {isSetUp ? (
+                    // Set up: the command lives in the repo, so an edit is a draft you commit, not a setting that saves as you type
+                    <CommittedSetupCommand
+                      committed={project.setupCommand}
+                      branch={branch}
+                      inspection={inspection}
+                      onCommit={(command) => setFormField(path('setupCommand'), command)}
+                    />
+                  ) : (
+                    <>
+                      <FormField
+                        fieldName={path('setupCommand')}
+                        label="Setup command"
+                        info={SETUP_INFO}
+                        placeholder={inspection.suggestedSetupCommand || 'None'}
+                        className="p-2 font-mono text-sm"
+                      />
+                      <SetupCommandHint inspection={inspection} edited={project.setupCommand.trim() !== ''} onReset={() => setFormField(path('setupCommand'), '')} />
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -229,6 +241,73 @@ function Checks({ inspection, onRecheck }: { inspection: ProjectInspection; onRe
         Check again
       </Button>
     </div>
+  )
+}
+
+const SETUP_INFO = "Runs in every worktree B-aide makes, so agents can use the project's tools. Re-runs when a task edits the manifest or lockfile."
+
+/**
+ * The setup command once the project is set up (planning/language.md, Setting up a repo). It's
+ * the one project setting in the repo, `b-aide/settings.json` on the complete branch, so an edit
+ * doesn't save as you type like the rest of Settings: it's a draft, and **Commit** writes it as one
+ * commit on that branch (as you, like Set up's). **Discard** puts back what's committed. Clearing
+ * it commits the suggestion back (the file loses the command). TEMPORARY: Commit only updates
+ * B-aide's saved settings; nothing is written to the repo yet.
+ */
+function CommittedSetupCommand({ committed, branch, inspection, onCommit }: { committed: string; branch: string; inspection: ProjectInspection; onCommit: (command: string) => void }) {
+  const [draft, setDraft] = useState(committed)
+  const [justCommitted, setJustCommitted] = useState(false)
+  const changed = draft.trim() !== committed.trim()
+  return (
+    <>
+      <label className="flex flex-col gap-1 p-2">
+        <span className="text-sm font-medium" title={SETUP_INFO}>
+          Setup command
+        </span>
+        <input
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            setJustCommitted(false)
+          }}
+          placeholder={inspection.suggestedSetupCommand || 'None'}
+          className="rounded-lg border border-trim bg-background px-3 py-2 font-mono text-sm text-text placeholder-text-muted focus:border-primary focus:outline-none"
+        />
+      </label>
+      {changed ? (
+        <div className="flex flex-row flex-wrap items-center gap-2 px-2">
+          <Hint>
+            {draft.trim() ? 'Commits' : 'Commits the suggested command back, in'} <code className="font-mono">b-aide/settings.json</code> to{' '}
+            <code className="font-mono">{branch}</code>.
+          </Hint>
+          <Button
+            scheme="primary"
+            className="px-2.5 py-1 text-xs"
+            onClick={() => {
+              onCommit(draft.trim())
+              setJustCommitted(true)
+            }}
+          >
+            Commit
+          </Button>
+          <Button className="px-2.5 py-1 text-xs" onClick={() => setDraft(committed)}>
+            Discard
+          </Button>
+        </div>
+      ) : justCommitted ? (
+        <p className="flex flex-row items-center gap-1.5 px-2 text-xs text-success">
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          Committed to {branch}. New worktrees use it; existing ones run it at their next setup.
+        </p>
+      ) : committed.trim() ? (
+        <Hint>
+          Committed in <code className="font-mono">b-aide/settings.json</code>. Clear it and commit to go back to the suggestion
+          {inspection.suggestedSetupCommand ? ` (${inspection.suggestedSetupCommand})` : ''}.
+        </Hint>
+      ) : (
+        <SetupCommandHint inspection={inspection} edited={false} onReset={() => {}} />
+      )}
+    </>
   )
 }
 

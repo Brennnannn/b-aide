@@ -131,7 +131,13 @@ function RuleFormView({ initial, inEffect, change, back }: RuleFormViewProps) {
   return (
     <Frame format="cornered-end" className={headerBump}>
       <FormWrapper<RuleForm> initial={seed} onSubmit={save} className="flex flex-col gap-4 h-full min-h-0">
-        <RuleEditor inEffect={inEffect} change={change} exit={exit} onDiscard={discard} backLabel={params.has('from') ? 'Back' : `${ruleTabs.find((t) => t.tab === initial.type)?.label} rules`} />
+        <RuleEditor
+          inEffect={inEffect}
+          change={change}
+          exit={exit}
+          onDiscard={discard}
+          backLabel={params.has('from') ? 'Back' : `${ruleTabs.find((t) => t.tab === initial.type)?.label} rules`}
+        />
       </FormWrapper>
     </Frame>
   )
@@ -163,26 +169,61 @@ function RuleEditor({ inEffect, change, exit, onDiscard, backLabel }: RuleEditor
   const youEdited = changedFields(seen.current, form)
   const untried = isTriable(form) && changed.size > 0 && (!triedAfterLastEdit || youEdited.some((f) => TRIED_FIELDS.includes(f)))
 
+  // TEMPORARY: a scripted legislator. The real one writes to its branch, and code pushes each write to the page
+  const [trying, setTrying] = useState<{ command: string; startedAt: number } | null>(null)
+  const [failure, setFailure] = useState(change?.failed)
+  const timer = useRef<number | undefined>(undefined)
+
+  /** Its turn ends: its edits land on the form, and its reply (or what a stop means) in the conversation. */
+  const finish = (text: string, stoppedAfter?: number) => {
+    setTrying(null)
+    const before = current.current
+    const { edits, reply, tried } = stoppedAfter
+      ? {
+          edits: {},
+          reply: `Stopped by you after ${Math.round(stoppedAfter)}s, so I don’t know yet whether it passes. A check that slow would hold up every submit; I can narrow it to the changed files, or you can tell me it’s fine as it is.`,
+          tried: false,
+        }
+      : sampleLegislator(before, text)
+    const after = { ...before, ...edits }
+    for (const [field, value] of Object.entries(edits)) setFormField(field as keyof RuleForm, value as never)
+    const turnChanged = changedFields(before, after)
+    seen.current = after
+    setTurns((all) => [...all, { kind: 'legislator', text: reply, changed: turnChanged }])
+    setTriedAfterLastEdit(tried || !turnChanged.some((f) => TRIED_FIELDS.includes(f)) ? tried || triedAfterLastEdit : false)
+    if (tried) setFailsOnCurrent(undefined)
+    setFlashing(new Set(turnChanged))
+    window.setTimeout(() => setFlashing(new Set()), 1500)
+    setWorking(false)
+  }
+
+  /** A turn: for a triable rule it tries the command (long enough here to Stop it), then replies. */
+  const run = (text: string) => {
+    setWorking(true)
+    setFailure(undefined)
+    timer.current = window.setTimeout(() => {
+      const form = current.current
+      if (!isTriable(form)) return finish(text)
+      setTrying({ command: form.steps.map((step) => step.text).join(' && ') || 'its check', startedAt: Date.now() })
+      timer.current = window.setTimeout(() => finish(text), 10_000)
+    }, 800)
+  }
+
   const send = (text: string) => {
     if (working) return
     setTurns((all) => [...all, { kind: 'you', text, youEdited }])
-    setWorking(true)
-    // TEMPORARY: a scripted legislator. The real one writes to its branch, and code pushes each write to the page
-    window.setTimeout(() => {
-      const before = current.current
-      const { edits, reply, tried } = sampleLegislator(before, text)
-      const after = { ...before, ...edits }
-      for (const [field, value] of Object.entries(edits)) setFormField(field as keyof RuleForm, value as never)
-      const turnChanged = changedFields(before, after)
-      seen.current = after
-      setTurns((all) => [...all, { kind: 'legislator', text: reply, changed: turnChanged }])
-      setTriedAfterLastEdit(tried || !turnChanged.some((f) => TRIED_FIELDS.includes(f)) ? tried || triedAfterLastEdit : false)
-      if (tried) setFailsOnCurrent(undefined)
-      setFlashing(new Set(turnChanged))
-      window.setTimeout(() => setFlashing(new Set()), 1500)
-      setWorking(false)
-    }, 1500)
+    run(text)
   }
+
+  /** Stop on a running try_rule: code kills it and tells the legislator how long it ran. */
+  const stopTry = () => {
+    if (!trying) return
+    window.clearTimeout(timer.current)
+    finish('', (Date.now() - trying.startedAt) / 1000)
+  }
+
+  /** Retry after a failed run: the legislator comes back to carry on with your last message. */
+  const retry = () => run([...turns].reverse().find((turn) => turn.kind === 'you')?.text ?? '')
 
   return (
     <ChangeMarks.Provider value={{ changed, flashing }}>
@@ -208,13 +249,7 @@ function RuleEditor({ inEffect, change, exit, onDiscard, backLabel }: RuleEditor
                   </Marked>
                 )}
                 <Marked field="name" className="flex flex-[4] min-w-0">
-                  <FormField<RuleForm>
-                    fieldName="name"
-                    label="Name"
-                    className="p-2"
-                    placeholder="color-tokens"
-                    validation={(value) => required(value) ?? ruleName(value)}
-                  />
+                  <FormField<RuleForm> fieldName="name" label="Name" className="p-2" placeholder="color-tokens" validation={(value) => required(value) ?? ruleName(value)} />
                 </Marked>
               </div>
               <Marked field="description">
@@ -239,10 +274,7 @@ function RuleEditor({ inEffect, change, exit, onDiscard, backLabel }: RuleEditor
             <div className="flex-1 flex flex-col gap-2 min-w-0">
               {untried && <Alert>Untried since its last change. Ask the legislator to try it before you save.</Alert>}
               {failsOnCurrent && (
-                <Alert>
-                  The check fails on the current code: {failsOnCurrent}. Saving doesn’t wait on that; tasks touching those files will have to
-                  fix them.
-                </Alert>
+                <Alert>The check fails on the current code: {failsOnCurrent}. Saving doesn’t wait on that; tasks touching those files will have to fix them.</Alert>
               )}
             </div>
             <div className="flex flex-row justify-end gap-2 shrink-0">
@@ -261,7 +293,7 @@ function RuleEditor({ inEffect, change, exit, onDiscard, backLabel }: RuleEditor
           </div>
         </div>
         <div className="lg:flex-1 min-w-0 min-h-[24rem] lg:min-h-0">
-          <LegislatorChat turns={turns} working={working} isNew={isNew} onSend={send} />
+          <LegislatorChat turns={turns} working={working} trying={trying} failure={failure} onStopTry={stopTry} onRetry={retry} isNew={isNew} onSend={send} />
         </div>
       </div>
     </ChangeMarks.Provider>
@@ -442,8 +474,7 @@ function StepFields({ type }: { type: RuleTab }) {
   const path = useArrayFieldPath()
   const { getFormField } = useFormFull<Record<string, unknown>>()
   const stepType = getFormField(path('type')) as RuleStepType
-  const options =
-    type === 'publish' || stepType === 'confirm' ? [STEP_TYPE_OPTIONS.run, STEP_TYPE_OPTIONS.confirm] : [STEP_TYPE_OPTIONS.run]
+  const options = type === 'publish' || stepType === 'confirm' ? [STEP_TYPE_OPTIONS.run, STEP_TYPE_OPTIONS.confirm] : [STEP_TYPE_OPTIONS.run]
   const run = stepType === 'run'
 
   return (
