@@ -40,6 +40,7 @@ import { LegislatorChat } from './legislator-chat'
 import { TRIED_FIELDS, isTriable, type LegislatorTurn, type RuleChange } from './rule-change'
 import { sampleLegislator, sampleRuleChange } from './sample-rule-changes'
 import { useSampleRules } from './sample-rules'
+import { sampleSuggestions, suggestionChange } from './sample-suggestions'
 
 /** A rule's name is its folder name, so it's kebab-case. */
 const ruleName = matchesPattern(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Lowercase letters, numbers and dashes, like color-tokens')
@@ -49,7 +50,8 @@ const TYPE_OPTIONS = ruleTabs.map(({ tab, label }) => ({ label, value: tab }))
 /**
  * Create a rule (`/rules/new?scope=&type=`): a blank form that starts on the scope and type you
  * came from, with the type picked first, beside a legislator ready to draft it with you. A new
- * project rule starts in the first known project.
+ * project rule starts in the first known project. With `?suggestion=` (an accepted `suggest_rule`
+ * for a new rule), the legislator has already drafted it from the suggestion.
  */
 export function NewRulePage() {
   const [params] = useSearchParams()
@@ -61,16 +63,22 @@ export function NewRulePage() {
   const type = ruleTabs.find((entry) => entry.tab === params.get('type'))?.tab ?? 'shared'
   const project = scope === 'project' ? (status.projects[0]?.dir ?? '') : null
 
-  return <RuleFormView initial={emptyRule(type, project)} inEffect={null} back={`/rules/${scope}/${type}`} />
+  // An accepted suggestion for a new rule arrives already started, with the legislator's draft
+  const suggestion = params.get('suggestion')
+  const blank = emptyRule(type, project)
+  const change = suggestion ? suggestionChange(suggestion, blank) : undefined
+  return <RuleFormView key={suggestion ?? 'new'} initial={change?.working ?? blank} inEffect={null} change={change} back={`/rules/${scope}/${type}`} />
 }
 
 /**
  * A rule (`/rules/:scope/:tab/:name`) beside its legislator. With an open change, the form shows
  * the legislator's copy and marks what differs from the version in effect. TEMPORARY: rules and
- * changes come from `useSampleRules` and `sampleRuleChange`.
+ * changes come from `useSampleRules` and `sampleRuleChange`, or `suggestionChange` with
+ * `?suggestion=`.
  */
 export function EditRulePage() {
   const { scope, tab, name } = useParams()
+  const [params] = useSearchParams()
   const { status } = useStatus()
   const rules = useSampleRules()
   if (!status) return null
@@ -79,9 +87,11 @@ export function EditRulePage() {
   const rule = rules.find((r) => r.type === tab && r.name === name && (r.project !== null) === (scope === 'project'))
   if (!rule) return <Navigate to={isRuleScope(scope) ? back : '/rules'} replace />
 
-  const change = sampleRuleChange(rule)
   const inEffect = ruleToForm(rule)
-  return <RuleFormView key={`${scope}/${tab}/${name}`} initial={change?.working ?? inEffect} inEffect={inEffect} change={change} back={back} />
+  // An accepted suggestion arrives already started, with its case and the legislator's first turn
+  const suggestion = params.get('suggestion')
+  const change = (suggestion && suggestionChange(suggestion, inEffect)) || sampleRuleChange(rule)
+  return <RuleFormView key={`${scope}/${tab}/${name}/${suggestion ?? ''}`} initial={change?.working ?? inEffect} inEffect={inEffect} change={change} back={back} />
 }
 
 type RuleFormViewProps = {
@@ -105,17 +115,23 @@ function RuleFormView({ initial, inEffect, change, back }: RuleFormViewProps) {
   // FormWrapper resets whenever `initial` changes identity, so seed it once (edit views are keyed per rule)
   const [seed] = useState<RuleForm>(() => initial)
   const exit = params.get('from') ?? back
+  const suggestion = params.get('suggestion')
 
   const save = (form: RuleForm) => {
     // TEMPORARY: nothing writes rules yet. Saving is Accept: commit, move complete, cherry-pick onto every endeavor
     console.info('Accept rule change', formToRule(form))
+    if (suggestion) sampleSuggestions.set(suggestion, 'done')
     navigate(exit)
+  }
+  // Discarding an accepted suggestion's change puts it back in the review log, to accept or dismiss again
+  const discard = () => {
+    if (suggestion) sampleSuggestions.set(suggestion, 'open')
   }
 
   return (
     <Frame format="cornered-end" className={headerBump}>
       <FormWrapper<RuleForm> initial={seed} onSubmit={save} className="flex flex-col gap-4 h-full min-h-0">
-        <RuleEditor inEffect={inEffect} change={change} exit={exit} backLabel={params.has('from') ? 'Back' : `${ruleTabs.find((t) => t.tab === initial.type)?.label} rules`} />
+        <RuleEditor inEffect={inEffect} change={change} exit={exit} onDiscard={discard} backLabel={params.has('from') ? 'Back' : `${ruleTabs.find((t) => t.tab === initial.type)?.label} rules`} />
       </FormWrapper>
     </Frame>
   )
@@ -124,10 +140,10 @@ function RuleFormView({ initial, inEffect, change, back }: RuleFormViewProps) {
 /** Which fields differ from the version in effect, and which the legislator just changed (they flash). */
 const ChangeMarks = createContext<{ changed: Set<RuleField>; flashing: Set<RuleField> }>({ changed: new Set(), flashing: new Set() })
 
-type RuleEditorProps = { inEffect: RuleForm | null; change?: RuleChange; exit: string; backLabel: string }
+type RuleEditorProps = { inEffect: RuleForm | null; change?: RuleChange; exit: string; onDiscard: () => void; backLabel: string }
 
 /** Everything inside the form, so the legislator's turns can read and write it. */
-function RuleEditor({ inEffect, change, exit, backLabel }: RuleEditorProps) {
+function RuleEditor({ inEffect, change, exit, onDiscard, backLabel }: RuleEditorProps) {
   const navigate = useNavigate()
   const { form, setFormField } = useFormFull<RuleForm>()
   const isNew = inEffect === null
@@ -171,7 +187,7 @@ function RuleEditor({ inEffect, change, exit, backLabel }: RuleEditorProps) {
   return (
     <ChangeMarks.Provider value={{ changed, flashing }}>
       <div className="flex flex-col gap-1">
-        <Link to={exit} className="flex flex-row items-center gap-1 text-sm text-text-muted hover:text-text w-fit">
+        <Link to={exit} onClick={onDiscard} className="flex flex-row items-center gap-1 text-sm text-text-muted hover:text-text w-fit">
           <ChevronLeft className="h-4 w-4" />
           {backLabel}
         </Link>
@@ -230,7 +246,14 @@ function RuleEditor({ inEffect, change, exit, backLabel }: RuleEditorProps) {
               )}
             </div>
             <div className="flex flex-row justify-end gap-2 shrink-0">
-              <Button onClick={() => navigate(exit)}>Cancel</Button>
+              <Button
+                onClick={() => {
+                  onDiscard()
+                  navigate(exit)
+                }}
+              >
+                Cancel
+              </Button>
               <Button type="submit" scheme="primary" disabled={working}>
                 {isNew ? 'Create rule' : 'Save'}
               </Button>

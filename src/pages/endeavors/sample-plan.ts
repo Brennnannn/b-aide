@@ -1,4 +1,4 @@
-import type { BuildPlan, PlanTask } from '../../../shared/api-types'
+import type { BuildPlan, PlanTask, ReviewRound } from '../../../shared/api-types'
 import type { TaskDialogueTurn } from '../../components/endeavor/task-dialogue'
 
 // TEMPORARY: sample build plans for designing the plan on the card, on the Refunds node of the
@@ -88,6 +88,52 @@ export const planRevised: BuildPlan = {
   ],
 }
 
+/**
+ * Task 2's review log: api-contract failed the first round and passed the second, suggesting a
+ * change to a build rule; the first round also suggested a new review command.
+ */
+export const task2Reviews: ReviewRound[] = [
+  {
+    commit: '9c41e2a',
+    verdicts: [
+      {
+        rule: 'api-contract',
+        pass: false,
+        problems: [
+          {
+            file: 'server/webhooks/stripe.ts',
+            line: 48,
+            what: 'An event type the handler doesn’t know returns 500, so Stripe retries it for three days.',
+            fix: 'Return 200 for unknown event types and log them; only a failed signature returns 400.',
+          },
+        ],
+        suggestion: {
+          id: 'sg-replay',
+          type: 'review',
+          proposal: 'A command that replays each event in server/webhooks/__fixtures__ twice against a test database and fails if the second delivery writes anything or sends an email.',
+          state: 'open',
+        },
+      },
+    ],
+  },
+  {
+    commit: 'e07b3f1',
+    verdicts: [
+      {
+        rule: 'api-contract',
+        pass: true,
+        suggestion: {
+          id: 'sg-idempotent',
+          type: 'build',
+          name: 'stripe-webhooks',
+          proposal: 'Say that every handler is idempotent: record event.id in processed_events in the same transaction as its work, and return 200 without acting on an event already recorded. Stripe delivers an event more than once.',
+          state: 'open',
+        },
+      },
+    ],
+  },
+]
+
 /** Building: task 1 running its checks, task 2 merged, task 3 waiting for task 1. */
 export const planBuilding = (): BuildPlan => ({
   ...planRevised,
@@ -104,7 +150,7 @@ export const planBuilding = (): BuildPlan => ({
         ],
       },
     },
-    { ...task2, run: { status: 'merged', seconds: 612 } },
+    { ...task2, run: { status: 'merged', seconds: 612, reviews: task2Reviews } },
     { ...task3, run: { status: 'waiting', waitingFor: 'task 1' } },
   ],
 })

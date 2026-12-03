@@ -224,7 +224,29 @@ export type TaskRun = {
   failure?: RunFailure
   /** Escalated: which rule, in a sentence. */
   escalation?: string
+  /** The task's review log: one round per review session, oldest first. */
+  reviews?: ReviewRound[]
 }
+
+/**
+ * One review session on a task (planning/agents.md, Review session): the commit it reviewed and
+ * a verdict per selected agent review rule. Code keeps every round, so the log shows a problem
+ * being fixed, and where a rule was suggested.
+ */
+export type ReviewRound = { commit: string; verdicts: ReviewVerdict[] }
+
+/** `verdict(rule, pass, problems?, suggest_rule?)`, as code records it. */
+export type ReviewVerdict = { rule: string; pass: boolean; problems?: ReviewProblem[]; suggestion?: RuleSuggestion }
+
+export type ReviewProblem = { file: string; line?: number; what: string; fix: string }
+
+/**
+ * A review session's `suggest_rule`: change the rule `name` of `type`, or add a new one when
+ * `name` is left out. `state` is code's: `open` until you act; `accepted` while the legislator has
+ * it (Cancel on the rule page puts it back to `open`); `done` once its change is saved;
+ * `declined` when you Dismiss it, kept so the per-rule log shows it.
+ */
+export type RuleSuggestion = { id: string; type: 'build' | 'review'; name?: string; proposal: string; state: 'open' | 'accepted' | 'done' | 'declined' }
 
 /**
  * One revision round: what prompted it (your feedback, or a line code writes such as "Answers

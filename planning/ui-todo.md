@@ -120,7 +120,19 @@ Built 2026-12-03, needs your review. [agents.md](agents.md#scoping-session-the-p
 
 ## 7. `suggest_rule` in the review log
 
-A suggestion from a review session with **Accept** (starts the legislator) and **Dismiss** (logged as declined).
+Built 2026-12-03, needs your review. Try it on **Building, plan (checks, merged, suggestions)**, task 2 (`review-log.tsx`; sample cases and state in `src/pages/rules/sample-suggestions.ts`).
+
+- **The review log is the task's** (decided 2026-12-03): under a task's run in the build plan, **Review** lists one round per review session, newest first, each with its commit, passed or failed, and a verdict per agent review rule. A failed verdict lists its problems as the build session got them (file and line, what, the fix). The newest round is open, and so is an older one with a suggestion waiting. The log stays on a merged task.
+- **A suggestion sits under its verdict**, boxed: "Suggests changing build rule stripe-webhooks" or "Suggests a new review rule", the proposal, then **Accept** / **Dismiss**. Waiting suggestions are counted on the task's summary ("1 suggestion") and on the plan's heading line ("2 rule suggestions").
+- **Accept** marks it accepted and opens the rule's page (the new-rule page for a new rule) with `?suggestion=` and `?from=` back. It arrives already started: code's line with the case (where it came from, the commit, the verdict, the proposal), then the legislator's first turn with its edits on the form. **Save** marks the suggestion done; **Cancel** (or Back) puts it back to open, to accept or dismiss again. While accepted, the box links back to the change.
+- **Dismiss** asks nothing (nothing is lost): the box stays, muted, as "Dismissed", so the per-rule log can show it was declined.
+- `ReviewRound`, `ReviewVerdict`, `ReviewProblem` and `RuleSuggestion` are in `shared/api-types.ts`; `TaskRun.reviews` holds the log. Sample rules gained `stripe-webhooks` (build) and `api-contract` (agentic review).
+
+**Open:**
+- **The per-rule log** (a rule's failures, and the suggestions made and declined about it) has no page yet. It likely belongs on the rule's page.
+- **Getting told.** A suggestion only shows on its task's row; nothing notifies you of one. A notification per suggestion may be too much while a build runs; a count on the root's card may be enough.
+- **A reviewing status.** `TaskRun` has no `reviewing` state for while the review session runs; `checking` covers only the commands.
+- Coming back from the rule page resets the card's sample situation (the sample picker's state, dev only).
 
 ## 8. Folders and creating a root endeavor
 

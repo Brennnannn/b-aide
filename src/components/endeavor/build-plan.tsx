@@ -2,17 +2,24 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, CircleDashed, Loader2, Square, XCircle } from 'lucide-react'
 import { Disclosure } from '@ui'
-import type { BuildPlan, PlanTask, PlanVersion, TaskRun } from '../../../shared/api-types'
+import type { BuildPlan, PlanTask, PlanVersion, RuleSuggestion, TaskRun } from '../../../shared/api-types'
 import { Actions, type ActionItem } from '../actions'
+import { ReviewLog, openSuggestions } from './review-log'
 import { CheckRunsView, RunFailureView, formatElapsed, useNow } from './run-states'
 
 /**
  * What you can do to one task, from its own row (decided 2026-12-03: a build runs several tasks at
  * once, and each can need you on its own, so a task's actions sit by its problem, not on the card):
  * Stop a running task; Retry a failed or stopped one; Override or Change rule on an escalation;
- * Stop one running check.
+ * Stop one running check; Accept or Dismiss a rule suggestion in its review log.
  */
-export type TaskAction = { kind: 'stop' } | { kind: 'retry' } | { kind: 'override' } | { kind: 'change-rule' } | { kind: 'stop-check'; rule: string }
+export type TaskAction =
+  | { kind: 'stop' }
+  | { kind: 'retry' }
+  | { kind: 'override' }
+  | { kind: 'change-rule' }
+  | { kind: 'stop-check'; rule: string }
+  | { kind: 'suggestion'; suggestion: RuleSuggestion; answer: 'accept' | 'dismiss' }
 
 type BuildPlanBodyProps = {
   plan: BuildPlan
@@ -20,6 +27,8 @@ type BuildPlanBodyProps = {
   nodeLink: (id: string) => string
   /** A task's own action, by its ID. */
   onTask?: (task: string, action: TaskAction) => void
+  /** The rule page an accepted suggestion's change is open on. */
+  suggestionLink?: (suggestion: RuleSuggestion) => string
 }
 
 /**
@@ -35,8 +44,9 @@ type BuildPlanBodyProps = {
  * <BuildPlanBody plan={plan} nodeLink={(id) => endeavorPath(project, id)} />
  * ```
  */
-export function BuildPlanBody({ plan, nodeLink, onTask = () => {} }: BuildPlanBodyProps) {
+export function BuildPlanBody({ plan, nodeLink, onTask = () => {}, suggestionLink = () => '/rules' }: BuildPlanBodyProps) {
   const building = plan.tasks.some((task) => task.run)
+  const suggestions = plan.tasks.reduce((sum, task) => sum + openSuggestions(task.run?.reviews), 0)
   const latest = plan.versions.at(-1)
   const older = building ? plan.versions : plan.versions.slice(0, -1)
 
@@ -49,6 +59,12 @@ export function BuildPlanBody({ plan, nodeLink, onTask = () => {} }: BuildPlanBo
             {' '}
             · {plan.tasks.length} task{plan.tasks.length === 1 ? '' : 's'}, {plan.tasks.reduce((sum, task) => sum + task.builds.length, 0)} nodes
             {building && <> · {plan.tasks.filter((task) => task.run?.status === 'merged').length} merged</>}
+            {suggestions > 0 && (
+              <span className="text-primary">
+                {' '}
+                · {suggestions} rule suggestion{suggestions === 1 ? '' : 's'}
+              </span>
+            )}
           </span>
         </p>
         <p className="text-sm">
@@ -71,7 +87,7 @@ export function BuildPlanBody({ plan, nodeLink, onTask = () => {} }: BuildPlanBo
 
       <div className="flex flex-col">
         {plan.tasks.map((task) => (
-          <TaskRow key={task.id} task={task} plan={plan} nodeLink={nodeLink} onTask={onTask} />
+          <TaskRow key={task.id} task={task} plan={plan} nodeLink={nodeLink} onTask={onTask} suggestionLink={suggestionLink} />
         ))}
       </div>
 
@@ -148,6 +164,7 @@ type TaskRowProps = {
   plan: BuildPlan
   nodeLink: (id: string) => string
   onTask: (task: string, action: TaskAction) => void
+  suggestionLink: (suggestion: RuleSuggestion) => string
 }
 
 /**
@@ -155,13 +172,15 @@ type TaskRowProps = {
  * builds, then its file count and rules, a "changed" tag if the latest round touched it, and its
  * status text. A task that needs you (failed, stopped, escalated) starts open. Once building, an
  * open task leads with its run and its own actions (Stop; Retry; Override or Change rule; Stop on
- * a check), then folds its fields under "Plan entry".
+ * a check), then its review log, then folds its fields under "Plan entry". Rule suggestions
+ * waiting in the review log are counted on the summary.
  */
-function TaskRow({ task, plan, nodeLink, onTask }: TaskRowProps) {
+function TaskRow({ task, plan, nodeLink, onTask, suggestionLink }: TaskRowProps) {
   const now = useNow()
   const { run } = task
   const others = plan.tasks.filter((other) => other.id !== task.id)
   const changed = task.changed?.length ? (task.changed.includes('added') ? 'new' : 'changed') : null
+  const suggestions = openSuggestions(run?.reviews)
 
   const title = (
     <span className="flex min-w-0 flex-1 flex-row items-center gap-2 font-normal">
@@ -177,6 +196,11 @@ function TaskRow({ task, plan, nodeLink, onTask }: TaskRowProps) {
           {changed}
         </span>
       )}
+      {suggestions > 0 && (
+        <span className="shrink-0 rounded-full border border-primary/60 px-1.5 text-[11px] text-primary" title="Rule suggestions from its review wait on you">
+          {suggestions} suggestion{suggestions === 1 ? '' : 's'}
+        </span>
+      )}
       {run && (
         <span className={`ml-auto shrink-0 text-xs tabular-nums ${run.status === 'failed' || run.status === 'stopped' ? 'text-error' : run.status === 'escalated' ? 'text-warning' : 'text-text-muted'}`}>
           {runText(run, now)}
@@ -189,6 +213,9 @@ function TaskRow({ task, plan, nodeLink, onTask }: TaskRowProps) {
     <Disclosure title={title} defaultOpen={run?.status === 'failed' || run?.status === 'stopped' || run?.status === 'escalated'} className="border-b border-trim last:border-b-0">
       <div className="flex flex-col gap-3 px-3 pb-3 pl-9 text-sm">
         {run && <RunPart task={task} onTask={(action) => onTask(task.id, action)} />}
+        {run?.reviews && run.reviews.length > 0 && (
+          <ReviewLog rounds={run.reviews} onSuggestion={(suggestion, answer) => onTask(task.id, { kind: 'suggestion', suggestion, answer })} suggestionLink={suggestionLink} />
+        )}
         {run ? (
           <Disclosure title={<span className="font-normal text-text-muted">Plan entry</span>} className="-ml-3">
             <div className="flex flex-col gap-3 px-3 pb-1">

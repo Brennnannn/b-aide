@@ -309,7 +309,7 @@ Decided 2026-11-19. Code's backstop for a loop the build session doesn't notice 
 - The review session's `verdict` can include `suggest_rule`: a proposed change to a build rule (so the problem isn't built in the first place), or a proposal to turn a recurring agent finding into a review command.
 - B-aide logs failures per rule, so a rule that keeps failing for the same reason is visible.
 - The UI shows suggested rule changes with an accept button; accepting starts the [legislator](agents.md#legislator), which changes the rule with you.
-- `suggest_rule` is part of the `verdict` tool from the start; the log and UI come with the UI work.
+- `suggest_rule` is part of the `verdict` tool from the start. The UI (decided 2026-12-03): each suggestion sits under its verdict in the task's review log, in the build plan, with Accept and Dismiss; a dismissed one stays, marked declined. The per-rule log's page is still to design (see [ui-todo.md](ui-todo.md)).
 
 ## Open
 
