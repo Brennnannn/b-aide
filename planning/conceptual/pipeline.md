@@ -497,7 +497,7 @@ Decided 2026-12-07. **Every pipeline needs the merge into `complete`.** Even a r
 **What this brings up** (decided 2026-12-07):
 
 - **Mechanical rules are one kind** (decided 2026-12-07; rejects the same day's proposal to split them into checks and steps). A mechanical rule passes or fails, and B-aide doesn't care whether it reviews or changes something: whatever it changes in the worktree is part of the pipe's work and committed with it. What a rule does, and whether it's safe to run again, is yours. That keeps rules to one kind and no extra field. At Sign-off, changes land before the report is generated, so what you Accept includes them.
-- **A rule can apply to several pipes** (decided 2026-12-07). Otherwise "run Build's checks again at Sign-off" means keeping copies of each. A rule names the pipes it sits on; see [a pipe's rules](#a-pipes-rules-when-its-renamed-or-deleted).
+- **A rule can apply to several pipes** (decided 2026-12-07). Otherwise "run Build's checks again at Sign-off" means keeping copies of each. Each pipe it sits on lists it in its `rules:`; see [a pipe's rules](#a-pipes-rules-when-its-renamed-or-deleted).
 
 **After the merge** (revised 2026-12-07): pipes apply to the root's artifact and run from `complete`. Their concerns can only ask you. Any kind is allowed (see below). With none, a root is shipped once it's signed off.
 
@@ -545,8 +545,8 @@ Decided 2026-12-07.
 Decided 2026-12-06; revised 2026-12-07, since a rule now chooses its pipes rather than belonging to one. Revised again 2026-12-07: the pipe lists its rules, see [Where rules live](#where-rules-live). Deleting a pipe then deletes only its list; rules it named become unattached with no rule commit.
 
 - **Every pipe has a stable ID**, separate from its name, and rules name pipes by it, so a rename costs nothing.
-- **A rule is written first, then attached to pipes:** New rule, write it up, choose the pipes it sits on. It names them in a `pipes:` list.
-- **Deleting a pipe deletes no rules.** It comes off each rule's `pipes:` list, and a rule left with none is **unattached**: kept, awaiting the right pipe, and shown as such in the Rules tab. The warning on delete names the rules that become unattached.
+- **A rule is written first, then attached to pipes:** New rule, write it up, then tick it on each pipe's page. The pipe lists it in its `rules:` list; the rule names no pipes.
+- **Deleting a pipe deletes no rules.** Only the pipe's `rules:` list goes, and a rule no other pipe lists is **unattached**: kept, awaiting the right pipe, and shown as such in the Rules tab. The warning on delete names the rules that become unattached.
 - ~~**Taking a pipe off a rule's list is a rule commit**~~ (superseded: pipes list their rules), made the way the legislator's Save makes one (onto `complete`), since rules are the project's and the pipeline is in program state.
 - **Roots in flight** whose snapshot still has the pipe run it without those rules, as any rule change reaches work in flight.
 
@@ -819,7 +819,7 @@ Worked 2026-12-07, at your request, to settle cross-repo against local as one ru
 | Thing | Project (in the repo, shared) | Yours (`~/.b-aide/`, every project) | This machine (program state) | Reaches another machine by |
 |---|---|---|---|---|
 | Rules | `b-aide/rules/<name>/`; changed through `complete` and read from its tip (revised 2026-12-07, see B under [Open](#left-before-its-fully-designed)) | `~/.b-aide/rules/<name>/`, a local git repo with no remote | | git (project); nothing (yours) |
-| A rule's `pipes:` list | In the rule's frontmatter | In the rule's frontmatter | | git, but names pipe IDs that live on one machine |
+| A pipe's `rules:` list | In the pipe's file | Your attachments, in `~/.b-aide/`, keyed by project and pipe ID | | git (project); nothing (yours) |
 | Live pipeline: order and the three settings | | | ✓ per project | Nothing |
 | Pipe insides: base prompt, tools, model, effort, turn limit | | | ✓ per project, read fresh at each start | Nothing |
 | A root's snapshot (its sequence) | Next to the root on its endeavor branch, then `complete` | | | git |
@@ -833,7 +833,7 @@ Worked 2026-12-07, at your request, to settle cross-repo against local as one ru
 
 ### Where it doesn't hold together
 
-1. **Project rules point at machine-local pipes.** `pipes: [review]` is in git; `review` exists only in one machine's program state. A teammate, or you on a laptop, gets the rule unattached.
+1. **Project rules are attached to machine-local pipes.** `review`'s `rules: [ui-check]` exists only in one machine's program state. A teammate, or you on a laptop, gets the rule unattached.
 2. **A snapshot in git names pipes whose insides aren't in git.** Since pipe insides are read fresh (see [The plumber](#a-pipe-change-reaches-roots-in-flight)), a root opened on another machine has a sequence and nothing to run.
 3. **Model, effort and turn limit changed sides without saying so.** They were B-aide's, one set for every project, because they're what your account pays (language.md, 2026-11-19). On a pipe they became per project.
 4. **Your rules can't follow you**: a local repo with no remote.
@@ -885,7 +885,7 @@ Closed 2026-12-03: checks inside `submit` (they move to every pipe's exit, see 2
 - ~~Is "you" a pipe (a gate node) or a property of a connector ("fires on your press")?~~ Proposed: a property. See [You're a property](#youre-a-property-not-a-pipe).
 - ~~Fix tasks: one pipe or two?~~ One: build, entered by a concern from sign-off (see Consolidation). It brings its own input; see [Resuming](#against-your-pipeline).
 - ~~Integration (advancing the endeavor branch once checks pass) happens inside `submit` today. Is it part of every pipe's exit, as checks now are, or a connector of its own?~~ Proposed: part of every approval, with merging into `complete` as one built-in move. See [Integration](#integration-is-part-of-every-approval).
-- ~~Not for consolidation: what happens to a pipe's rules when the plumber renames or deletes the pipe.~~ Decided: stable IDs, so a rename is free; deleting a pipe deletes its rules, after a warning. See [A pipe's rules](#a-pipes-rules-when-its-renamed-or-deleted).
+- ~~Not for consolidation: what happens to a pipe's rules when the plumber renames or deletes the pipe.~~ Decided: stable IDs, so a rename is free; deleting a pipe deletes no rules, only its `rules:` list; a rule no pipe lists is unattached. See [A pipe's rules](#a-pipes-rules-when-its-renamed-or-deleted).
 
 ### Proposed 2026-12-07
 
@@ -938,7 +938,7 @@ Found 2026-12-07 on a last pass. All four decided the same day.
 - **`complete` is your local branch.** "On `complete`" means saved, not pushed: the legislator's Save writes to your machine's `complete`, and every pipe of every endeavor you have running uses it from then on. Pushing is how teammates get it.
 - **The cost:** an endeavor branch can't carry its own private version of a rule. Rules already change only through the legislator's Save onto `complete`, so nothing that works today breaks.
 
-**C. Counting toward escalation, now that tasks are gone.** Decided. Today a rule's failures count per rule, per task. **Proposed: per rule, per pipe, per unit** (one Build on the Refunds plan counts separately from another plan). Two loops count:
+**C. Counting toward escalation, now that tasks are gone.** Decided. Today a rule's failures count per rule, per task. **Per rule, per pipe, per unit** (one Build on the Refunds plan counts separately from another plan). Two loops count:
 
 - **A mechanical rule failing at an agent pipe's exit**, handed back to its agent: as today.
 - **A concern thrown at the same pipe on the same unit by the same thrower** (Review throwing at Build again and again) counts as one failure for the thrower against the target. It's what limits the Review → Build loop.
