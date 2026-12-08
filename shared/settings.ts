@@ -63,9 +63,52 @@ export type Connection = { id: ConnectionId; provider: ProviderId; method: AuthM
 /** An agent's model is `<connection>/<model>`: the model says which connection pays for it. */
 export const modelRef = (connection: ConnectionId, model: string) => `${connection}/${model}`
 
+/** The models each provider offers, by the ID a model reference names. Empty while B-aide can't run it. */
+export const PROVIDER_MODELS: Record<ProviderId, { id: string; label: string }[]> = {
+  anthropic: [
+    { id: 'fable', label: 'Fable 5.2' },
+    { id: 'opus', label: 'Opus 5.5' },
+    { id: 'sonnet', label: 'Sonnet 5.5' },
+    { id: 'haiku', label: 'Haiku 5.5' },
+  ],
+  openai: [],
+  google: [],
+  xai: [],
+}
+
+/** The effort levels each provider takes. */
+export const PROVIDER_EFFORTS: Record<ProviderId, { id: string; label: string }[]> = {
+  anthropic: [
+    { id: 'low', label: 'Low' },
+    { id: 'medium', label: 'Medium' },
+    { id: 'high', label: 'High' },
+    { id: 'xhigh', label: 'Extra high' },
+    { id: 'max', label: 'Max' },
+  ],
+  openai: [],
+  google: [],
+  xai: [],
+}
+
+/** What's wrong with a model reference (`anthropic.subscription/opus`), or `null` when it names a model that exists. */
+export function modelRefProblem(ref: string): string | null {
+  const [connection, model, extra] = ref.split('/')
+  const [provider, method] = (connection ?? '').split('.') as [ProviderId, AuthMethod]
+  if (!connection || !model || extra !== undefined) return `\`${ref}\` isn't a model: write \`<provider>.<subscription|apiKey>/<model>\`, e.g. \`${DEFAULT_MODEL}\`.`
+  if (!(provider in PROVIDER_MODELS)) return `No provider \`${provider}\`.`
+  if (method !== 'subscription' && method !== 'apiKey') return `\`${connection}\` isn't a connection: use \`${provider}.subscription\` or \`${provider}.apiKey\`.`
+  const models = PROVIDER_MODELS[provider]
+  if (!models.some((m) => m.id === model)) return models.length ? `${provider} has no model \`${model}\` (it has ${models.map((m) => m.id).join(', ')}).` : `B-aide can't run ${provider} models yet.`
+  return null
+}
+
 // ---- Agents ----
 
-export type AgentId = 'dialogue' | 'scoping' | 'build' | 'review' | 'legislator'
+/**
+ * The agents configured here: only the two that edit configuration, since every pipe carries its
+ * own model, effort and turn limit in its file (planning/conceptual/pipeline.md, What a pipe holds).
+ */
+export type AgentId = 'legislator' | 'plumber'
 
 /**
  * `maxTurns` is the per-run formula `base + per × count`, capped at `cap` (planning/agents.md).
@@ -88,7 +131,7 @@ export type AgentDefinition = {
   defaults: AgentSettings
 }
 
-export const DEFAULT_MODEL = modelRef('anthropic.subscription', 'opus')
+export const DEFAULT_MODEL = 'anthropic.subscription/opus'
 const agent = (effort: string, base: number, per: number, cap: number): AgentSettings => ({
   model: DEFAULT_MODEL,
   effort,
@@ -96,45 +139,21 @@ const agent = (effort: string, base: number, per: number, cap: number): AgentSet
   tools: [],
 })
 
-/** Every agent B-aide runs, with the defaults from each one's design in planning/agents.md. */
+/** The legislator (planning/agents.md) and the plumber (planning/conceptual/pipeline.md, The plumber). */
 export const AGENTS: AgentDefinition[] = [
-  {
-    id: 'dialogue',
-    label: 'Dialogue',
-    perLabel: null,
-    requiredTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'],
-    optionalTools: [],
-    defaults: agent('medium', 30, 0, 30),
-  },
-  {
-    id: 'scoping',
-    label: 'Scoping',
-    perLabel: 'node to build',
-    requiredTools: ['Read', 'Grep', 'Glob'],
-    optionalTools: ['WebSearch', 'WebFetch'],
-    defaults: agent('high', 10, 3, 60),
-  },
-  {
-    id: 'build',
-    label: 'Build',
-    perLabel: 'node',
-    requiredTools: ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob'],
-    optionalTools: ['WebSearch', 'WebFetch'],
-    defaults: agent('medium', 40, 20, 150),
-  },
-  {
-    id: 'review',
-    label: 'Review',
-    perLabel: 'agent rule',
-    requiredTools: ['Read', 'Grep', 'Glob', 'Bash'],
-    optionalTools: ['WebSearch', 'WebFetch'],
-    defaults: agent('medium', 20, 15, 80),
-  },
   {
     id: 'legislator',
     label: 'Legislator',
     perLabel: null,
     requiredTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'],
+    optionalTools: [],
+    defaults: agent('high', 40, 0, 40),
+  },
+  {
+    id: 'plumber',
+    label: 'Plumber',
+    perLabel: null,
+    requiredTools: ['Read', 'Grep', 'Glob'],
     optionalTools: [],
     defaults: agent('high', 40, 0, 40),
   },
@@ -181,6 +200,7 @@ export function withDefaults(saved: Partial<Settings>): Settings {
     ...saved,
     // Older saves had `defaultBranch` in place of `completeBranch`
     projects: (saved.projects ?? []).map(({ defaultBranch: _, ...project }: ProjectSettings & { defaultBranch?: string }) => ({ ...emptyProject(), ...project })),
+    // Older saves had settings for Dialogue, scoping, build and review, which pipes carry now
     agents: Object.fromEntries(
       AGENTS.map((a) => [a.id, { ...a.defaults, ...saved.agents?.[a.id], maxTurns: { ...a.defaults.maxTurns, ...saved.agents?.[a.id]?.maxTurns } }]),
     ) as Record<AgentId, AgentSettings>,

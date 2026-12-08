@@ -360,7 +360,7 @@ function EnvFiles({ files }: { files: string[] }) {
 
 /** What Set up will commit, and the button. */
 function SetUpBox({ branch, willInit, editedCommand, settingUp, error, onSetUp }: { branch: string; willInit: boolean; editedCommand: boolean; settingUp: boolean; error: string | null; onSetUp: () => void }) {
-  const files = ['b-aide/README.md', 'b-aide/rules/publish/feature/SKILL.md', ...(editedCommand ? ['b-aide/settings.json'] : [])]
+  const files = ['b-aide/README.md', ...(editedCommand ? ['b-aide/settings.json'] : [])]
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-trim p-3">
       {willInit && (

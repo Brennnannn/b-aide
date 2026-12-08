@@ -1,12 +1,13 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import type { AgenticRule } from '../../shared/pipeline'
 import { configDir } from '../config'
 import { runCommand } from '../worktree'
 import { appRoot } from './launch'
 
 /**
  * Agents' text (planning/agents.md, Configuring any agent): each agent's system text is the
- * shared block, its fixed text, then its rules sorted by name, with their embedded commands
+ * shared block, its fixed text, then its pipe's agentic rules sorted by name, with their embedded commands
  * already run. A prompt you've overridden in Settings > Agent prompts
  * (`~/.b-aide/prompts/<name>.md`) is used in place of the default.
  */
@@ -38,34 +39,6 @@ export function templateParts(name: string): Record<string, string> {
 /** Fills `{name}` placeholders; unknown ones are left as they are. */
 export const fill = (template: string, values: Record<string, string>) => template.replace(/\{([a-z_]+)\}/g, (all, key: string) => values[key] ?? all)
 
-type Rule = { name: string; body: string; frontmatter: Record<string, string> }
-
-function parseSkill(text: string): { frontmatter: Record<string, string>; body: string } {
-  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/)
-  if (!match) return { frontmatter: {}, body: text }
-  const frontmatter: Record<string, string> = {}
-  for (const line of match[1]!.split(/\r?\n/)) {
-    const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/)
-    if (kv) frontmatter[kv[1]!] = kv[2]!.trim()
-  }
-  return { frontmatter, body: text.slice(match[0].length) }
-}
-
-/** The rules of one type: the project's (in `worktree`) and your personal ones; the project's win on a shared name. */
-export function readRules(worktree: string, type: string): Rule[] {
-  const byName = new Map<string, Rule>()
-  for (const base of [path.join(configDir, 'rules', type), path.join(worktree, 'b-aide', 'rules', type)]) {
-    if (!existsSync(base)) continue
-    for (const name of readdirSync(base)) {
-      const file = path.join(base, name, 'SKILL.md')
-      if (!existsSync(file)) continue
-      const { frontmatter, body } = parseSkill(readFileSync(file, 'utf8'))
-      byName.set(name, { name, body: body.trim(), frontmatter })
-    }
-  }
-  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
-}
-
 /** Runs a rule body's embedded commands (`` !`cmd` ``) in the worktree, putting their output in their place. */
 async function runEmbedded(body: string, cwd: string) {
   let out = ''
@@ -79,11 +52,13 @@ async function runEmbedded(body: string, cwd: string) {
   return out + body.slice(last)
 }
 
-/** The whole system text for an agent: shared block, fixed text, then its rules. */
-export async function systemText(agent: string, worktree: string, ruleType: string | null) {
+/**
+ * The whole system text for an agent: shared block, fixed text, then the agentic rules attached to
+ * its pipe (the project's and yours), read from `complete`'s tip, with their embedded commands run
+ * in the worktree.
+ */
+export async function systemText(agent: string, worktree: string, rules: AgenticRule[]) {
   const parts = [loadPrompt('shared').trim(), loadPrompt(agent).trim()]
-  if (ruleType) {
-    for (const rule of readRules(worktree, ruleType)) parts.push(`<rule name="${rule.name}">\n${(await runEmbedded(rule.body, worktree)).trim()}\n</rule>`)
-  }
+  for (const rule of rules) parts.push(`<rule name="${rule.name}">\n${(await runEmbedded(rule.body, worktree)).trim()}\n</rule>`)
   return parts.join('\n\n') + '\n'
 }

@@ -2,6 +2,8 @@
 
 Build plan, 2026-12-07. How to replace B-aide's hard-coded chain with the pipeline designed in [conceptual/pipeline.md](conceptual/pipeline.md), in chunks that one build session each can do. That doc is the design; this one is the order, the scope of each chunk, and the formats the design left to engineering.
 
+**Build the core app, not a use case** (decided 2026-12-08, your call). B-aide ships no default pipeline, pipes or rules: pipelines are yours, and you'll build your own (Dialogue, Scope, Build, feature and hotfix publishing, and so on) in the app once it's done. Until the Pipeline tab (chunk 10) exists, a chunk that needs a pipeline to test with hand-commits one to the scratch project; it isn't shipped. Pipe names in this plan (Dialogue, Scope, Build) are examples of what a user's pipeline might hold, not something B-aide provides.
+
 ## Where it starts
 
 What runs for real today: project setup and inspection, folders and the sidebar, endeavors in git, worktrees, the terminal, the session machinery (`server/agents/launch.ts`, `sessions.ts`, `server/mcp/stdio.ts`), **Dialogue** (`server/agents/dialogue.ts`) and **Scoping** up to the commit on Build plan (`scoping.ts`, `endeavors/plan.ts`, `scope.ts`).
@@ -18,13 +20,16 @@ UI only, on sample data: build-plan run states, the review log and suggestions, 
 6. **Verify:** `pnpm check-types` passes, and the chunk works in the app (`pnpm dev:web` in the browser pane, on a scratch project set up through Setup). There's no test runner in the repo; ask before adding one.
 7. **Git:** work on a branch `pipeline/<nn>-<slug>` cut from the branch the prompt names. Commit, push the branch, and don't open a pull request. Report the branch name.
 8. **UI needing review:** note it in [ui-todo.md](ui-todo.md) in that file's style ("Built <date>, needs your review"), and tell the user how to try it.
-9. **Report at the end:** what was built, what you verified and how, what's left or deferred, and any decision the user made during the session. Write the user's decisions into pipeline.md or this plan, wherever they belong.
+9. **Breaking is allowed:** a chunk may break something a later chunk fixes (see [While it's being built](conceptual/pipeline.md#the-pipeline-pipes-and-connectors)). Note what's broken in your report.
+10. **Report at the end:** what was built, what you verified and how, what's left or deferred, and any decision the user made during the session. Write the user's decisions into pipeline.md or this plan, wherever they belong.
 
 ## Formats this plan fixes
 
 The design left these to engineering. They're fixed here so every chunk agrees on them. Changing one means asking.
 
 ### Pipelines: `b-aide/pipelines/<id>.md`
+
+An example (none ships):
 
 ```markdown
 ---
@@ -33,13 +38,14 @@ default: true
 pipes:
   - { pipe: dialogue, appliesTo: node,     starts: manually,      approves: you }
   - { pipe: scope,    appliesTo: sub-tree, starts: manually,      approves: you }
-  - { pipe: build,    appliesTo: node,     starts: automatically, approves: automatically }
+  - { pipe: build,    appliesTo: artifact, starts: automatically, approves: automatically }
   - { pipe: sign-off }
-  - { pipe: publish,  appliesTo: node,     starts: automatically, approves: automatically }
+  - { pipe: publish,  appliesTo: artifact, starts: automatically, approves: automatically }
 ---
 ```
 
 - A project can have several; exactly one has `default: true`.
+- `appliesTo` is `node`, `artifact`, `sub-tree` or `root` (revised 2026-12-08; see [Which pipe can feed which](conceptual/pipeline.md#which-pipe-can-feed-which)).
 - Sign-off appears exactly once and takes no settings: it's always root, starts automatically, approved by you.
 - A pipe appears at most once per pipeline, because approvals name pipes by ID.
 - A root's frontmatter says `pipeline: <id>`. The copy of this file on the root's endeavor branch is its snapshot, and it's never updated there.
@@ -87,7 +93,7 @@ The base prompt.
 
 ### Units, artifacts and conversations
 
-- **Unit ID:** a tree node's ID. For a consolidation, it's `<top node id>@<pipe id>`, and a node pipe after a consolidation runs on that same unit.
+- **Unit ID:** a tree node's ID. For a consolidation, it's `<top node id>@<pipe id>`, and an artifact pipe after it runs on that same unit.
 - **A consolidation's artifact file** sits next to the top node's file, as `<top node id>.<pipe id>.md` (today's `<id>.build.md`, generalised). The first message gives the agent the path.
 - **A run's conversation** is a file in the worktree, `<unit>.<pipe id>.dialogue.md`, handled as Dialogue's file is today: committed with the approval and then removed. Live run figures stay in program state.
 
@@ -99,19 +105,14 @@ The base prompt.
 | `throw_concern({ target: { pipe, nodes? } \| "self", reason })` | every agent pipe | Pauses this run, with its work kept. `"self"` asks you |
 | `reply`, `breadcrumb` | every agent pipe | As today |
 | `suggest_change({ kind: "rule" \| "pipe", name?, proposal })` | every agent pipe | Lands in the run's log for Accept or Dismiss |
-| `write_answer`, `create_child`, `update_child`, `delete_child` | node pipes before the first consolidation | Build an Answer or Sections |
+| `write_answer`, `create_child`, `update_child`, `delete_child` | node pipes | Build an Answer or Sections |
 | `write_pipe` | the plumber | Changes this pipe's fields and prompt, checked at once |
 
 A run that ends without calling either verb is waiting on you: its reply is the question, as a Dialogue turn is today.
 
-## The built-in default pipeline
+## No built-in default pipeline
 
-A new project gets this when it has no library pipeline to copy in ([three homes](conceptual/pipeline.md#a-paradigm-three-homes-by-what-a-thing-is)):
-
-- **Dialogue, Scope, Build, Sign-off**, with base prompts adapted from today's `server/prompts/{dialogue,scoping,build}.md`. The parts every agent pipe shares move into the shared block.
-- **Publish** too, when `complete` tracks a remote branch (as scaffolding writes the `feature` rule today).
-
-This is the default for new projects only. Your own project's pipeline is designed later, with you, from the old chain's history ([parked](conceptual/pipeline.md#migrating-todays-chain)).
+Revised 2026-12-08, your call: B-aide ships none (see the top of this plan). Scaffolding writes no pipeline, pipes or rules. Sign-off is built in, so a pipeline names it without a `sign-off/pipe.md`; that file only holds Sign-off's rules and model settings when you add them. Today's `server/prompts/{dialogue,scoping,build}.md` stay readable in git history for when you write your own pipes' base prompts.
 
 ## The chunks
 
@@ -122,17 +123,16 @@ Run them in order unless "Can run beside" says otherwise. Each chunk lists the p
 **Read:** What a pipe holds, Where rules live, Publish kinds become pipelines, Three homes, The legislator and the plumber (point 4, the Save checks).
 
 - Types in `shared/` for pipelines, pipes and rules, plus readers from `complete`'s tip (personal rules and attachments included).
-- The Save checks as pure functions:
+- The Save checks as pure functions (revised 2026-12-08):
   - one Sign-off;
   - each pipe at most once;
-  - every pipe reachable;
-  - each pipe's input is an artifact type the pipe before it offers;
-  - a node pipe comes before the first consolidation;
+  - the first pipe is a node pipe, and each pair of neighbours is allowed by [the table](conceptual/pipeline.md#which-pipe-can-feed-which);
   - plus pipe-level checks (an agent pipe has a base prompt, its tools exist, its model exists).
+  - ~~every pipe reachable~~ dropped: a linear pipeline makes it always true.
 - Rules flattened to the two kinds.
-- Scaffolding writes the built-in default pipeline into the `Instantiate B-aide` commit.
+- ~~Scaffolding writes the built-in default pipeline into the `Instantiate B-aide` commit.~~ None ships (2026-12-08). Scaffolding stops writing the `feature` publish rule too, and New endeavor's publish picker breaks until chunk 8 replaces it with a pipeline picker.
 - `shared/settings.ts`: `agents.<agent>` keeps only the legislator and the plumber, since pipes carry their own model, effort and turns.
-- **Done when:** a set-up scratch project has the default pipeline, pipes and rules on `complete`, and the API returns them parsed, with check results.
+- **Done when:** on a scratch project set up through Setup, with a test pipeline, pipes and rules hand-committed to `complete`, the API returns them parsed, with check results.
 
 ### 2. Approvals and node state from git
 
@@ -155,7 +155,7 @@ Run them in order unless "Can run beside" says otherwise. Each chunk lists the p
   - warm and resume kept as today.
 - Runs are keyed by pipe and unit.
 - `offer_approval` with Approves you or automatically. Accept and decline (decline sends your words to the agent). Starts manually with an optional message. Starts automatically once the wait is met. A compare-and-swap landing on every approval.
-- Port Dialogue onto it as the default pipeline's first pipe: `finalize_answer` and `finalize_sections` go, `write_answer` with `offer_approval` replace them. Delete the Dialogue-only code paths.
+- Port Dialogue onto it as the first pipe of a test pipeline on the scratch project: `finalize_answer` and `finalize_sections` go, `write_answer` with `offer_approval` replace them. Delete the Dialogue-only code paths.
 - **Done when:** on the scratch project, a root's Dialogue runs from your first message to an approved Answer and to a Split whose children start at the first pipe, all through the generic runner, and the node shows Dialogue approved.
 
 ### 4. The node strip, the pill and the approval view
@@ -182,7 +182,7 @@ Run them in order unless "Can run beside" says otherwise. Each chunk lists the p
 
 **Read:** Sub-tree defined, One session per batch, Units only grow coarser, Your pipeline in the settings, Work on a consolidated unit, The first message is B-aide's.
 
-- Sub-tree and root units, and the consolidated unit. A node pipe after a consolidation runs on its artifact.
+- Sub-tree and root units, and the consolidated unit. An artifact pipe runs on the previous pipe's artifact.
 - Port Scope: Plan build becomes Start Scope, Build plan becomes Accept Scope, and feedback is a decline. `plan.ts`'s task table and validation go: the plan is now one Build session's brief.
 - Build as an agent pipe in its own worktree on the plan's unit, starting automatically and approving once its rules pass.
 - The plan's page holds the runs acting on it. Retire the per-task build-plan UI.
@@ -241,7 +241,7 @@ Run them in order unless "Can run beside" says otherwise. Each chunk lists the p
 
 - `~/.b-aide/` as a git repo with an optional remote of yours.
 - Save to my library and Update from library, each with a two-sided diff. `copiedFrom` and "your library has a newer …".
-- Adding a library pipeline to a project, asking on ID clashes. A new project copies from your library before falling back to the built-in default.
+- Adding a library pipeline to a project, asking on ID clashes. A new project copies its pipeline from your library; there's no built-in default to fall back to.
 - **Done when:** a pipe goes project to library to a second scratch project and back, with diffs.
 
 ### 13. Cleanup and docs

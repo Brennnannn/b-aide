@@ -14,6 +14,7 @@ import { noteApiOrigin } from './agents/launch'
 import { dialogueFinalize, dialogueMessage, dialogueRetry } from './agents/dialogue'
 import { buildPlan, hasScopingRun, messageIsFeedback, planBuild, planFeedback, scopingRetry, scopingStop } from './agents/scoping'
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
+import { readCatalog } from './pipeline/catalog'
 import { writeLayout } from './endeavors/store'
 import { emit, streamEvents } from './events'
 import { markInterruptedRuns, updateState } from './state'
@@ -134,6 +135,10 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       else stopRun(dir, id)
       return send(res, 200, { ok: true })
     }
+
+    case 'GET /api/pipeline':
+      // The project's pipelines, pipes and rules from complete's tip, parsed, with every Save check's result
+      return send(res, 200, await readCatalog(project(url.searchParams.get('project'))))
 
     case 'GET /api/status':
       return send(res, 200, await status())

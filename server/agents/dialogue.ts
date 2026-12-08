@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import type { DialogueTurn, NodeState } from '../../shared/api-types'
-import { readSettings } from '../config'
+import { DEFAULT_MODEL } from '../../shared/settings'
+import { agenticRulesFor } from '../../shared/pipeline'
+import { pipeRunSettings } from '../pipeline/catalog'
 import { emit } from '../events'
 import { commitMessage, gitMaybe, lines, showFile } from '../git'
 import { readState, updateState } from '../state'
@@ -474,7 +476,8 @@ async function dialogueJob(dir: string, id: string, trigger: Trigger): Promise<A
   const worktree = endeavorWorktree(dir, root)
   if (!worktree) throw new Error(`${root} has no endeavor worktree.`)
   const name = await yourName(dir)
-  const settings = readSettings()
+  // Until chunk 3 runs Dialogue as a pipe: the project's `dialogue` pipe supplies its model, effort, turns and rules
+  const pipe = await pipeRunSettings(dir, 'dialogue', { model: DEFAULT_MODEL, effort: 'medium', maxTurns: { base: 30, perNode: 0, cap: 30 } })
   const sessionId = readState(dir).dialogueSessions[`dialogue:${id}`]
   const record = sessionId ? readState(dir).sessions[sessionId] : undefined
   const turnsNow = readTurns(dir, id)
@@ -487,10 +490,12 @@ async function dialogueJob(dir: string, id: string, trigger: Trigger): Promise<A
     for: id,
     root,
     cwd: worktree,
-    ruleType: 'dialogue',
+    rules: agenticRulesFor('dialogue', pipe.catalog),
+    model: pipe.model,
+    effort: pipe.effort,
     builtInTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'],
     claudeMd: true,
-    maxTurns: Number(settings.agents.dialogue.maxTurns.base) || 30,
+    maxTurns: Math.min(pipe.maxTurns.cap, pipe.maxTurns.base),
     tools: dialogueTools(),
     forceFresh: editedByHand,
     fresh: async () => {

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { AgentId } from '../../shared/settings'
+import type { AgenticRule } from '../../shared/pipeline'
 import { readSettings } from '../config'
 import { emit } from '../events'
-import { readState, updateState, type LiveRun, type SessionRecord } from '../state'
+import { readState, updateState, type LiveRun, type SessionAgent, type SessionRecord } from '../state'
 import { logCall, logRun, newToken, startRun, type RunEnd, type RunHandle } from './launch'
 import { systemText } from './prompts'
 
@@ -29,7 +29,7 @@ export class ToolError extends Error {}
 export type LiveSession = {
   dir: string
   id: string
-  agent: AgentId
+  agent: SessionAgent
   /** What it's for: a node, task or fix ID. */
   for: string
   root: string
@@ -49,12 +49,16 @@ export const agentName = (modelRef: string) => MODEL_NAMES[modelRef.split('/')[1
 
 export type AgentJob = {
   dir: string
-  agent: AgentId
+  agent: SessionAgent
   /** The key its session is kept under, and its run shown on: the node, task or fix ID. */
   for: string
   root: string
   cwd: string
-  ruleType: string | null
+  /** The agentic rules of its pipe, in the order they're injected. */
+  rules: AgenticRule[]
+  /** From its pipe's file (planning/conceptual/pipeline.md, What a pipe holds). */
+  model: string
+  effort: string
   builtInTools: string[]
   claudeMd: boolean
   maxTurns: number
@@ -70,7 +74,7 @@ export type AgentJob = {
   onEnd?: (end: RunEnd, session: LiveSession) => void | Promise<void>
 }
 
-const sessionKey = (agent: AgentId, forId: string) => `${agent}:${forId}`
+const sessionKey = (agent: SessionAgent, forId: string) => `${agent}:${forId}`
 
 /** Whether a session coming back is resumed: warm (inside the cache) or small (cheap to resend). */
 function canResume(record: SessionRecord | undefined): record is SessionRecord {
@@ -106,7 +110,6 @@ export function isRunning(dir: string, forId: string) {
  */
 export async function runAgent(job: AgentJob, how: 'fresh' | 'auto' | 'retry' = 'auto', retryMessage?: string): Promise<void> {
   const settings = readSettings()
-  const agentSettings = settings.agents[job.agent]
   const key = sessionKey(job.agent, job.for)
   const state = readState(job.dir)
   const existingId = state.dialogueSessions[key]
@@ -122,8 +125,8 @@ export async function runAgent(job: AgentJob, how: 'fresh' | 'auto' | 'retry' = 
           root: job.root,
           runFolder: '',
           cwd: job.cwd,
-          model: agentSettings.model,
-          effort: agentSettings.effort,
+          model: job.model,
+          effort: job.effort,
           lastCallAt: null,
           contextTokens: 0,
           runs: 0,
@@ -133,7 +136,7 @@ export async function runAgent(job: AgentJob, how: 'fresh' | 'auto' | 'retry' = 
   live.set(record.id, session)
 
   const message = retryMessage && resume ? retryMessage : resume ? await job.resumed(record.id) : await job.fresh(record.id)
-  const system = resume ? '' : await systemText(job.agent, job.cwd, job.ruleType)
+  const system = resume ? '' : await systemText(job.agent, job.cwd, job.rules)
   const startedAt = new Date().toISOString()
   const startContext = { value: 0 }
   const queued = state.runs[job.for]?.queued ?? []
@@ -299,8 +302,8 @@ function markAttempt(job: AgentJob, attempt: number) {
 }
 
 /** Delivery for messages queued while an agent ran; each job decides how (a Dialogue appends your turns). */
-const queueHandlers = new Map<AgentId, (job: AgentJob, messages: string[]) => Promise<void>>()
-export const onQueued = (agent: AgentId, handler: (job: AgentJob, messages: string[]) => Promise<void>) => queueHandlers.set(agent, handler)
+const queueHandlers = new Map<SessionAgent, (job: AgentJob, messages: string[]) => Promise<void>>()
+export const onQueued = (agent: SessionAgent, handler: (job: AgentJob, messages: string[]) => Promise<void>) => queueHandlers.set(agent, handler)
 async function deliverQueued(job: AgentJob, messages: string[]) {
   await queueHandlers.get(job.agent)?.(job, messages)
 }

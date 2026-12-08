@@ -21,9 +21,12 @@ export type WorktreeRecord = {
  * One agent session (planning/agents.md, Coming back): enough to decide warm, small or fresh,
  * and to resume it with the same system text.
  */
+/** Which agent a session is. Dialogue and scoping become pipes' runs in chunk 3 and 6 (planning/pipeline-build.md). */
+export type SessionAgent = 'dialogue' | 'scoping' | 'build' | 'review' | 'legislator' | 'plumber'
+
 export type SessionRecord = {
   id: string
-  agent: 'dialogue' | 'scoping' | 'build' | 'review' | 'legislator'
+  agent: SessionAgent
   /** What it's for: a node, task or fix ID. */
   for: string
   root: string

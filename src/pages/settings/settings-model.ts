@@ -1,6 +1,6 @@
 import type { SelectOption } from '@ui'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import type { AuthMethod, ConnectionId, ProviderId } from '../../../shared/settings'
+import { PROVIDER_EFFORTS, PROVIDER_MODELS, type AuthMethod, type ConnectionId, type ProviderId } from '../../../shared/settings'
 
 export * from '../../../shared/settings'
 
@@ -25,13 +25,7 @@ export type Provider = {
   efforts: SelectOption[]
 }
 
-const CLAUDE_EFFORTS: SelectOption[] = [
-  { label: 'Low', value: 'low' },
-  { label: 'Medium', value: 'medium' },
-  { label: 'High', value: 'high' },
-  { label: 'Extra high', value: 'xhigh' },
-  { label: 'Max', value: 'max' },
-]
+const efforts = (id: ProviderId): SelectOption[] => PROVIDER_EFFORTS[id].map((e) => ({ label: e.label, value: e.id }))
 
 export const PROVIDERS: Provider[] = [
   {
@@ -40,13 +34,8 @@ export const PROVIDERS: Provider[] = [
     runtime: 'Claude Code',
     methods: ['subscription', 'apiKey'],
     available: true,
-    models: [
-      { id: 'fable', label: 'Fable 5.2' },
-      { id: 'opus', label: 'Opus 5.5' },
-      { id: 'sonnet', label: 'Sonnet 5.5' },
-      { id: 'haiku', label: 'Haiku 5.5' },
-    ],
-    efforts: CLAUDE_EFFORTS,
+    models: PROVIDER_MODELS.anthropic,
+    efforts: efforts('anthropic'),
   },
   { id: 'openai', label: 'OpenAI', runtime: 'Codex CLI', methods: ['subscription', 'apiKey'], available: false, models: [], efforts: [] },
   { id: 'google', label: 'Google', runtime: 'Gemini CLI', methods: ['subscription', 'apiKey'], available: false, models: [], efforts: [] },

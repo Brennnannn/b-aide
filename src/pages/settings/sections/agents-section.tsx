@@ -1,6 +1,5 @@
-import { Bot, Gavel, RotateCcw, TriangleAlert } from 'lucide-react'
+import { Bot, Gavel, RotateCcw, TriangleAlert, Wrench } from 'lucide-react'
 import { Button, FormField, SelectField, type SelectOption } from '@ui'
-import { STAGE_STYLES } from '../../../components/status-pill'
 import { AGENTS, connectionLabel, modelLabel, modelRef, parseModelRef, providerOf, type AgentDefinition, type AgentId, type Settings } from '../settings-model'
 import { useConnections } from './accounts-section'
 import { Hint, ToggleChip, useSettingsForm } from './shared'
@@ -9,11 +8,8 @@ import { SAMPLE_USAGE } from '../sample-usage'
 import type { SettingsSection } from '../settings-section'
 
 const AGENT_ICONS: Record<AgentId, React.ComponentType<{ className?: string }>> = {
-  dialogue: STAGE_STYLES.dialogue.icon,
-  scoping: STAGE_STYLES.scoping.icon,
-  build: STAGE_STYLES.building.icon,
-  review: STAGE_STYLES.reviewing.icon,
   legislator: Gavel,
+  plumber: Wrench,
 }
 
 const turnsValidation = (value: unknown) => (/^\d+$/.test(String(value)) ? undefined : ['A whole number'])

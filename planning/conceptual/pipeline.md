@@ -2,6 +2,8 @@
 
 Conceptual, started 2026-12-03. Whether B-aide's fixed chain of steps can become one the user defines, and what machinery that takes. Nothing here is decided; it's for working out how viable it is. The fixed chain is described in [agents.md](../agents.md), [language.md](../language.md) and [rules.md](../rules.md).
 
+**While it's being built** (decided 2026-12-08, your call): the build is deep development, and nothing depends on the app working in between. A chunk of [the build plan](../pipeline-build.md) may break something another chunk owns (creating a root, say) as long as a later chunk fixes it. Follow the plan rather than patching around the gap.
+
 ## Terms
 
 - **Pipeline:** the whole sequence of work a project runs, from designing an endeavor to shipping it.
@@ -197,8 +199,9 @@ The checks on Save:
 
 Revised 2026-12-07; what's left, plus what later decisions added:
 
-- each pipe's input is an artifact type the pipe before it offers (an Answer or Sections for a pipe after the design pipe, say);
-- a node pipe comes before the first consolidation, since only node pipes there get the tree tools ([No Offers field](#no-offers-field-every-artifact-is-a-commit));
+- ~~each pipe's input is an artifact type the pipe before it offers~~ Replaced 2026-12-08: pipes have no input or offer type to compare (Offers was dropped). What order can still get wrong is what a pipe takes in, which Applies to says: see [Which pipe can feed which](#which-pipe-can-feed-which);
+- ~~a node pipe comes before the first consolidation~~ Folded in 2026-12-08: the first pipe is a node pipe, and only node pipes feed node pipes;
+- ~~every pipe is reachable from the entry~~ Dropped 2026-12-08: in a linear pipeline every pipe is reachable;
 - ~~pipes after Sign-off are mechanical, apply to the root's artifact, and have no `throw_concern`~~ Dropped 2026-12-07: pipes after Sign-off are any kind; a concern from one can only target its own run, since nothing upstream is left ([Finalization](#finalization-whats-yours-and-whats-standard)).
 
 And a `try_pipeline`: a dry run with stubbed pipes that walks every route, the way `try_rule` runs a command on a sample. (Revised 2026-12-07: a view for you, What happens if, see [The plumber](#the-pipeline-tab).)
@@ -342,7 +345,7 @@ Fan-out buys back what [one session per batch](#one-session-per-batch) gave up, 
 
 **What it simplifies:**
 
-- **"Same batch as the previous pipe" isn't an option of its own any more.** It's what a node pipe after a consolidation means. Applies to is node, sub-tree or root, where node means the current unit.
+- **"Same batch as the previous pipe" isn't an option of its own any more.** It's what a node pipe after a consolidation means. Applies to is node, sub-tree or root, where node means the current unit. (Revised 2026-12-08: that second meaning of node is its own value, **artifact**; see [the settings](#so-three-settings).)
 - **Build can't be started on part of a plan**, since its unit is the plan, not a tree node. That was the reason for "same batch" in the first place.
 - **Approvals per node still work:** an approval of a consolidated unit is recorded on every tree node it covers, so stale still comes for free.
 - **[Resuming](#resuming-after-a-concern) needs no change:** a concern from Build targets a tree node; once it's approved again, the consolidation that holds it redoes as a patch, and the thrower (one session on the plan) resumes.
@@ -355,18 +358,37 @@ Revised 2026-12-07. Today's review splits in two: its **review commands** become
 |---|---|---|---|
 | Dialogue | node | manually (your first message) | you (in conversation) |
 | Scope | sub-tree | manually (Plan build) | you (Build plan) |
-| Build | node: Scope's plan, the current unit; mechanical rules at its exit | automatically, on your approval of Scope | automatically, once its rules pass |
-| Review | node: Build's artifact; throws a concern at Build on a failure | automatically | automatically |
+| Build | artifact: Scope's plan; mechanical rules at its exit | automatically, on your approval of Scope | automatically, once its rules pass |
+| Review | artifact: Build's; throws a concern at Build on a failure | automatically | automatically |
 | Sign-off (built in) | root | automatically, once everything is built | you (Sign off) |
-| Publish | node: the root's artifact (mechanical) | automatically, on your approval of sign-off | automatically, when the last step finishes |
+| Publish | artifact: the root's (mechanical) | automatically, on your approval of sign-off | automatically, when the last step finishes |
 
 ### So: three settings
 
 Revised 2026-12-06 (Runs as dropped); 2026-12-07 (Approves added).
 
-- **Applies to:** node, sub-tree or root. Node means the current unit: a tree node, or the artifact of the last consolidation (revised 2026-12-07, see [Units only grow coarser](#units-only-grow-coarser)).
+- **Applies to:** node, artifact, sub-tree or root (revised 2026-12-08, your call; was node, sub-tree or root, with node meaning a tree node or the artifact of the last consolidation). Each says what the pipe takes in, and every pipe puts out one artifact per run:
+  - **node:** one tree node, before anything has consolidated it (Dialogue);
+  - **artifact:** one artifact, the previous pipe's (Build after Scope, Review after Build, Publish after Sign-off, or a per-node review after Dialogue);
+  - **sub-tree, root:** consolidations; they gather everything beneath the node they're pressed on, tree nodes or earlier artifacts, into one artifact (Scope, Sign-off).
 - **Starts: automatically / manually**, a toggle on every pipe (decided 2026-12-06). Automatically: once its wait is met. Manually: your press, which can carry a message (your first message in a Dialogue; see [Conversational is wording](#conversational-is-wording-not-a-field)).
 - **Approves: you / automatically** (decided 2026-12-07). Automatically: once its rules pass. You: an Accept. "Agreed in conversation" isn't a third value: in a conversational pipe, your words agreeing are your approval, and the agent offers it when it reads them as one; a mechanical pipe can only take a press.
+
+#### Which pipe can feed which
+
+Decided 2026-12-08, your call. Code checks each pair of neighbours on Save:
+
+| From \ To | node | artifact | sub-tree | root |
+|---|---|---|---|---|
+| node | ✓ | ✓ | ✓ | ✓ |
+| artifact | | ✓ | ✓ | ✓ |
+| sub-tree | | ✓ | | ✓ |
+| root | | ✓ | | |
+
+- **The first pipe is a node pipe:** nothing else can design a tree node, and a consolidation first would gather nodes nobody has designed.
+- **So node pipes always come first,** and they're exactly the pipes that get the tree tools.
+- **No sub-tree straight after a sub-tree.** Pressing one sub-tree pipe at two places in the tree needs nothing of the kind: Scope at V, after X's sub-tree was scoped and built, plans V and its unbuilt children, with X's nodes as context ([Sub-tree, defined](#sub-tree-defined)). A second sub-tree pipe right after the first was judged not needed.
+- **After a root, only artifact pipes:** nothing wider is left to gather.
 
 Everything else (what it waits for, which nodes it covers, staleness, overlap) follows from those, the pipeline's order, and approvals recorded per node. A fourth, Takes a change, was proposed and dropped 2026-12-07: see [Resuming after a concern](#resuming-after-a-concern).
 
@@ -440,7 +462,7 @@ Proposed 2026-12-06; replaces 2026-12-04's "Publish's `confirm` is a step". **Tw
 
 | | Sign-off | Publish |
 |---|---|---|
-| Applies to | root | node: the root's artifact |
+| Applies to | root | artifact: the root's |
 | Starts | automatically, once every node is built and current | automatically, on your approval of sign-off |
 | Kind | code merges `complete` in and checks the rules match; an agent too, only if agentic rules are attached ([Sign-off's rules](#sign-offs-rules)) | mechanical: code runs the root's publish kind, step by step |
 | Exit checks | its mechanical rules, in a clean worktree on the merged result | none |
@@ -577,7 +599,7 @@ A **mechanical pipe** is only those: its work is the mechanical rules attached t
 **What it doesn't hold, and why:**
 
 - **The shared block and the verbs.** B-aide puts its own text first in every agent pipe's system text: nodes, IDs, the verbs (`offer_approval`, `throw_concern`), `breadcrumb`, `reply`, `suggest_change`. A pipe can't lose its way back to design, rules or you (the [built-in tier](#the-legislator-and-the-plumber)). Then your base prompt, then its agentic rules by name, as today.
-- **B-aide's tools come from where the pipe sits.** A node pipe before the first consolidation acts on a tree node, so it gets the tree tools: `write_answer`, `create_child`, `update_child`, `delete_child`. Every other pipe gets none. Rule servers still come from the rules' `tools:`, as today.
+- **B-aide's tools come from where the pipe sits.** A node pipe acts on a tree node (node pipes always come first, see [Which pipe can feed which](#which-pipe-can-feed-which)), so it gets the tree tools: `write_answer`, `create_child`, `update_child`, `delete_child`. Every other pipe gets none. Rule servers still come from the rules' `tools:`, as today.
 - **No CLAUDE.md switch.** Every agent pipe loads it. Today scoping and the legislator leave it out to save tokens; a field to save tokens isn't worth having.
 - **No first-message template of yours.** See below.
 
@@ -587,7 +609,7 @@ Decided 2026-12-07, your call. **Everything a pipe offers is a commit**, and **"
 
 - **What solved used to do, approvals already do.** Scope's wait was "every leaf solved"; it's now "every node approved by the pipe before Scope", which [the sub-tree wait](#sub-tree-defined) already says. A finished root is read the same way: Sign-off approved, and the last pipe after it.
 - **Answer or Sections is structure, not state.** Whether a node has children is in its file and shows in the tree; it doesn't need a state of its own.
-- **Which pipes get the tree tools** follows from where the pipe sits: a node pipe before the first consolidation (above).
+- **Which pipes get the tree tools** follows from where the pipe sits: node pipes (above).
 - **No built-in check that a node has an Answer.** A pipe that approves a leaf with nothing in it hands Scope a node with no Answer, and Scope's prompt deals with it, or throws a concern back. That's the pipeline's design, not B-aide's guarantee.
 
 In your pipeline: a node shows "Dialogue ✓" where it showed solved, and "Build ✓" where it showed built.
@@ -800,7 +822,7 @@ One commit on `complete`, made the way a rule change is, then cherry-picked onto
 ### What's yours
 
 - **Your personal rules** flatten the same way in `~/.b-aide/rules/`, and what they attached to by type is recorded in `~/.b-aide/` for each project's matching pipes, so a personal Dialogue style keeps applying to Dialogue.
-- **Your library** is seeded with the default pipeline and its pipes, copied from the first project upgraded. A new project's scaffolding copies its pipeline in from your library (or from B-aide's built-in default, if you have none).
+- **Your library** is seeded with the default pipeline and its pipes, copied from the first project upgraded. A new project's scaffolding copies its pipeline in from your library. (Revised 2026-12-08: B-aide ships no built-in default pipeline; pipelines and pipes are yours, built in the app.)
 
 ### What waits
 

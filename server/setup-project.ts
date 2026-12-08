@@ -10,39 +10,28 @@ import { commitMessage, commitToBranch, git, gitMaybe, pathExists, revParse, sho
 
 const README = `# b-aide
 
-This folder belongs to B-aide. It holds the project's endeavors (designs, as markdown) and its
-rules (how B-aide's agents design, plan, build, review and publish here).
+This folder belongs to B-aide. It holds the project's endeavors (designs, as markdown), its
+pipelines and the pipes in them (how work flows from design to shipping here), and its rules (what
+each pipe's agent reads, and the checks each pipe runs).
 
 Change it through B-aide rather than by hand: B-aide checks what it writes, and its files refer to
 one another by ID.
 `
 
-/** The default publish rule: push to the remote branch `complete` tracks, or no steps without one. */
-async function featureRule(dir: string, complete: string) {
-  const upstream = await gitMaybe(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${complete}@{upstream}`])
-  const slash = upstream?.indexOf('/') ?? -1
-  const steps =
-    upstream && slash > 0
-      ? `steps:\n  - run: git push ${upstream.slice(0, slash)} HEAD:${upstream.slice(slash + 1)}\n`
-      : 'steps: []\n'
-  const description = upstream ? `A new feature: sign off, then push to ${upstream}.` : 'A new feature: sign off. No remote yet, so nothing is pushed.'
-  return `---\nname: feature\ndescription: ${description}\n${steps}---\n\nSigned off into ${complete}${upstream ? ` and pushed to ${upstream}` : ''}. Edit the steps to change how features ship.\n`
-}
-
 const settingsJson = (setupCommand: string) => JSON.stringify({ setupCommand }, null, 2) + '\n'
 
-/** The files `Instantiate B-aide` adds: only those `tip` doesn't already have. */
-async function scaffolding(dir: string, complete: string, tip: string | null, setupCommand: string): Promise<FileChange[]> {
+/**
+ * The files `Instantiate B-aide` adds: only those `tip` doesn't already have. No pipeline, pipes or
+ * rules: those are yours, built in the app (planning/pipeline-build.md, No built-in default pipeline).
+ */
+async function scaffolding(dir: string, tip: string | null, setupCommand: string): Promise<FileChange[]> {
   const wanted: FileChange[] = [
     { path: 'b-aide/README.md', content: README },
-    { path: 'b-aide/rules/publish/feature/SKILL.md', content: await featureRule(dir, complete) },
     ...(setupCommand.trim() ? [{ path: 'b-aide/settings.json', content: settingsJson(setupCommand.trim()) }] : []),
   ]
   if (!tip) return wanted
   const missing: FileChange[] = []
   for (const file of wanted) if (!(await pathExists(dir, tip, file.path))) missing.push(file)
-  // An existing rules folder means rules were set up already; don't add a second default
-  if (await pathExists(dir, tip, 'b-aide/rules/publish')) return missing.filter((f) => !f.path.startsWith('b-aide/rules/'))
   return missing
 }
 
@@ -63,7 +52,7 @@ export async function setUpProject(dir: string, complete: string | undefined, se
   const branch = complete || (await gitMaybe(dir, ['branch', '--show-current']))
   if (!branch) throw new Error('No branch is checked out. Pick the complete branch.')
   if (!(await revParse(dir, branch))) throw new Error(`${branch} has no commits yet. Commit your files first.`)
-  const commit = await commitToBranch(dir, branch, (tip) => scaffolding(dir, branch, tip, setupCommand), INSTANTIATE)
+  const commit = await commitToBranch(dir, branch, (tip) => scaffolding(dir, tip, setupCommand), INSTANTIATE)
   return { initialized, commit, branch }
 }
 
@@ -83,11 +72,11 @@ async function initRepository(dir: string, setupCommand: string) {
   }
   const tip = await revParse(dir, 'HEAD')
   if (tip) {
-    await commitToBranch(dir, 'main', (t) => scaffolding(dir, 'main', t, setupCommand), INSTANTIATE)
+    await commitToBranch(dir, 'main', (t) => scaffolding(dir, t, setupCommand), INSTANTIATE)
     return
   }
   // No commit yet: write the scaffolding into the folder and make it the first commit
-  for (const file of await scaffolding(dir, 'main', null, setupCommand)) {
+  for (const file of await scaffolding(dir, null, setupCommand)) {
     const target = path.join(dir, file.path)
     mkdirSync(path.dirname(target), { recursive: true })
     if (!existsSync(target)) writeFileSync(target, file.content ?? '')

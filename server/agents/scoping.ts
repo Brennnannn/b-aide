@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { readSettings } from '../config'
+import { DEFAULT_MODEL } from '../../shared/settings'
+import { agenticRulesFor } from '../../shared/pipeline'
+import { pipeRunSettings } from '../pipeline/catalog'
 import { emit } from '../events'
 import { git } from '../git'
 import { readState, updateState } from '../state'
@@ -264,13 +266,14 @@ async function scopingJob(dir: string, id: string): Promise<AgentJob> {
   const root = rootOf(id)
   const worktree = endeavorWorktree(dir, root)
   if (!worktree) throw new Error(`${root} has no endeavor worktree.`)
-  const settings = readSettings()
+  // Until chunk 6 runs Scope as a pipe: the project's `scope` pipe supplies its model, effort, turns and rules
+  const pipe = await pipeRunSettings(dir, 'scope', { model: DEFAULT_MODEL, effort: 'high', maxTurns: { base: 10, perNode: 3, cap: 60 } })
   const here = await rootNow(dir, root)
   const node = here.tree.nodes.get(id)
   if (!node) throw new Error(`No node ${id}.`)
-  const turns = settings.agents.scoping.maxTurns
+  const turns = pipe.maxTurns
   const nodes = toBuildIds(here.tree, here.states, id).length
-  const maxTurns = Math.min(Number(turns.cap) || 60, (Number(turns.base) || 10) + (Number(turns.per) || 3) * nodes)
+  const maxTurns = Math.min(turns.cap, turns.base + turns.perNode * nodes)
 
   /** What's new for a revision: the parts of section 4. `full` adds the earlier plan and earlier rounds (a fresh session). */
   const whatsNew = async (sessionId: string, full: boolean) => {
@@ -321,7 +324,9 @@ async function scopingJob(dir: string, id: string): Promise<AgentJob> {
     for: planId(id),
     root,
     cwd: worktree,
-    ruleType: 'scoping',
+    rules: agenticRulesFor('scope', pipe.catalog),
+    model: pipe.model,
+    effort: pipe.effort,
     builtInTools: ['Read', 'Grep', 'Glob'],
     claudeMd: false,
     maxTurns,

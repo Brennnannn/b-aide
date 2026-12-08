@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { AgentId } from '../../shared/settings'
+import type { SessionAgent } from '../state'
 import { cliEnv, findClaudeCli } from '../claude-cli'
 import { configDir } from '../config'
 
@@ -33,7 +33,7 @@ export const noteApiOrigin = (host: string | undefined) => {
 }
 
 export type RunSpec = {
-  agent: AgentId
+  agent: SessionAgent
   sessionId: string
   /** Resume the session rather than start it. */
   resume: boolean
