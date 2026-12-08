@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { DialogueTurn, EndeavorView, ProjectRef } from '../../../shared/api-types'
+import type { DialogueTurn, EndeavorView, PipeStart, ProjectRef } from '../../../shared/api-types'
 import { BuildPlanBody } from '../../components/endeavor/build-plan'
 import { Endeavor } from '../../components/endeavor/endeavor'
 import { EndeavorMapHeader } from '../../components/endeavor/endeavor-map-header'
@@ -7,7 +7,8 @@ import { RunFailureView } from '../../components/endeavor/run-states'
 import { Markdown } from '../../components/markdown'
 import { ExplorerNav } from '../../components/nav/explorer-nav'
 import { PaneLayout } from '../../components/pane-layout/pane-layout'
-import { activityStyle, ENDEAVOR_COLORS, progressWithChildren, rollUpProgress } from '../../components/status-pill'
+import { ENDEAVOR_COLORS } from '../../components/status-pill'
+import { rollUpStrips } from '../../components/endeavor/pipeline-strip'
 import type { TreeMapNode } from '../../components/tree-map/tree-map'
 import type { ActionItem } from '../../components/actions'
 import { api } from '../../lib/api'
@@ -79,7 +80,44 @@ function Body({ view, nodeLink }: { view: EndeavorView; nodeLink: (id: string) =
       )}
       {view.run?.halt === 'failed' && view.run.failure && <RunFailureView agent={view.run.agent[0]!.toUpperCase() + view.run.agent.slice(1)} failure={view.run.failure} />}
       {view.planAction?.kind === 'blocked' && <p className="text-sm text-text-muted">Plan build isn’t available. {view.planAction.reason}</p>}
+      <PipelineDetails view={view} />
     </div>
+  )
+}
+
+const startWords = (start: PipeStart, title: (id: string) => string) => {
+  const list = (ids: string[]) => (ids.length ? ids.map(title).join(', ') : 'none')
+  if (start.startable) return `${start.waitsOnYou ? 'Waiting on your Start' : 'Can start'}. Batch: ${list(start.batch)}. Context: ${list(start.context)}.`
+  if (!start.waitMet) return `Waiting on ${list(start.waitingOn)}.`
+  if (start.overlap.length) return `Held by a run on ${list(start.overlap)}.`
+  return 'Nothing to do: every node is past it.'
+}
+
+/**
+ * Where this node is in its root's pipeline, shown plainly until chunk 4 designs it: the pill,
+ * and each unit a pipe could start on that holds this node, with its wait and batch.
+ */
+function PipelineDetails({ view }: { view: EndeavorView }) {
+  const title = (id: string) => view.nodes.find((n) => n.id === id)?.title ?? id
+  const name = (pipe: string) => view.pipeline?.pipes.find((p) => p.id === pipe)?.name ?? pipe
+  if (!view.pipeline) return <p className="text-sm text-text-muted">No pipeline. {view.pipelineProblem}</p>
+  return (
+    <details className="rounded-md border border-trim px-2 py-1 text-sm">
+      <summary className="cursor-pointer text-text-muted">
+        Pipeline: {view.pipeline.name}
+        {view.pill && ` · ${view.pill.label}`}
+      </summary>
+      <ul className="flex flex-col gap-1 py-1">
+        {view.starts.map((start) => (
+          <li key={`${start.pipe} ${start.unit}`}>
+            <span className="font-medium">
+              {name(start.pipe)} at {title(start.at)}
+            </span>{' '}
+            <span className="text-text-muted">{startWords(start, title)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 
@@ -97,7 +135,8 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   if (!view) return null
 
   const link = (target: string) => endeavorPath(project, target)
-  const progress = rollUpProgress(view.nodes)
+  const progress = rollUpStrips(view.nodes)
+  const pipeNames = Object.fromEntries((view.pipeline?.pipes ?? []).map((p) => [p.id, p.name]))
   const children = view.nodes.filter((n) => n.parentId === id)
   const childCount = (nodeId: string) => {
     const kids = view.nodes.filter((n) => n.parentId === nodeId)
@@ -115,11 +154,11 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
     }
   }
 
-  const { activity } = view
-  const color = activityStyle(activity).color
+  const acting = Boolean(view.run && !view.run.halt)
+  const color = ENDEAVOR_COLORS.idle
   const muted = 'var(--color-text-muted)'
   const dialogueOpen = view.dialogue !== null
-  const actions: ActionItem[] = activity.acting
+  const actions: ActionItem[] = acting
     ? [{ label: 'Stop', color: muted, onClick: act('Stop', () => api.stop(project.dir, id)) }]
     : view.run?.halt === 'failed'
       ? [{ label: 'Retry', color, onClick: act('Retry', () => api.retry(project.dir, id)) }]
@@ -147,7 +186,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
     title: node.title,
     link: link(node.id),
     lineColor: progress.get(node.id) === 'complete' ? ENDEAVOR_COLORS.complete : undefined,
-    content: <Endeavor mode="chip" title={node.title} activity={node.activity} progress={progress.get(node.id)} childCount={childCount(node.id)} />,
+    content: <Endeavor mode="chip" title={node.title} strip={node.strip} progress={progress.get(node.id)} childCount={childCount(node.id)} />,
   }))
 
   const parent = view.ancestors[view.ancestors.length - 1]
@@ -176,16 +215,14 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
             title={view.title}
             childCount={childCount(id)}
             parent={parent ? { title: parent.title, link: link(parent.id) } : undefined}
-            activity={activity}
-            progress={progressWithChildren(
-              activity,
-              children.map((c) => progress.get(c.id)!),
-            )}
+            strip={view.strip}
+            pipeNames={pipeNames}
+            progress={progress.get(id)}
             actions={actions.map((a) => ({ ...a, label: busy === a.label ? `${a.label}…` : a.label }))}
             queued={view.queued}
             onSend={(text) => void act('send', () => api.sendMessage(project.dir, id, text))()}
             placeholder={placeholder}
-            run={activity.acting || view.run?.halt === 'paused' ? view.run?.stats : undefined}
+            run={acting || view.run?.halt === 'paused' ? view.run?.stats : undefined}
           >
             <Body view={view} nodeLink={link} />
             {actionError && <p className="text-sm text-error">{actionError}</p>}
@@ -198,7 +235,8 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
             heroId={child.id}
             title={child.title}
             summary={child.summary}
-            activity={child.activity}
+            strip={child.strip}
+            pipeNames={pipeNames}
             progress={progress.get(child.id)}
             childCount={childCount(child.id)}
             link={link(child.id)}

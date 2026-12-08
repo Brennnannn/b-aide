@@ -2,9 +2,11 @@ import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from
 import { Link } from 'react-router-dom'
 import { ArrowLeftToLine, ChevronRight, ListChecks, ListStart, X } from 'lucide-react'
 import { Card } from '@ui'
-import type { EndeavorActivity, RunStats } from '../../../shared/api-types'
+import type { NodeStrip, RunStats } from '../../../shared/api-types'
 import { Actions, type ActionItem } from '../actions'
-import { PROGRESS_COLORS, StatusPill, describeActivity, type Progress, activityProgress, activityStyle } from '../status-pill'
+import { Circle } from 'lucide-react'
+import { ENDEAVOR_COLORS, PROGRESS_COLORS, StatusPill, describeActivity, type EndeavorActivity, type Progress, activityProgress, activityStyle } from '../status-pill'
+import { PipelineStrip, stripProgress } from './pipeline-strip'
 
 /**
  * How much of an endeavor to show:
@@ -21,7 +23,12 @@ export type EndeavorMode = 'full' | 'card' | 'chip' | 'notification'
 type EndeavorProps = {
   mode: EndeavorMode
   title: string
-  activity: EndeavorActivity
+  /** Sample data's pill (the notification tray, a new root). A real node gives `strip` instead. */
+  activity?: EndeavorActivity
+  /** A real node's pipeline strip, shown plainly in place of the pill until chunk 4 designs it; `null` when its root has no readable pipeline. */
+  strip?: NodeStrip | null
+  /** Pipe names by ID, for the strip's hover text. */
+  pipeNames?: Record<string, string>
   /**
    * Its progress with its children counted (`rollUpProgress` / `progressWithChildren`), for the
    * outline. Omit to read it from `activity` alone, which is right for a leaf.
@@ -97,12 +104,14 @@ function heroStyle(heroId?: string): CSSProperties {
  * ```
  */
 export function Endeavor(props: EndeavorProps) {
-  const { mode, title, activity, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, cost, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
-  const pillColor = activityStyle(activity).color
-  const progress = givenProgress ?? activityProgress(activity)
+  const { mode, title, activity, strip, pipeNames, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, cost, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
+  const style = activity ? activityStyle(activity) : { color: ENDEAVOR_COLORS.idle, icon: Circle }
+  const pillColor = style.color
+  const progress = givenProgress ?? (activity ? activityProgress(activity) : stripProgress(strip ?? null))
+  const describeIt = (count?: { complete: number; total: number }) => (activity ? describeActivity(activity, progress, count) : strip?.label || 'Not reached')
   const progressColor = PROGRESS_COLORS[progress]
 
-  if (mode === 'chip') return <EndeavorChip title={title} activity={activity} progress={progress} childCount={childCount} />
+  if (mode === 'chip') return <EndeavorChip title={title} icon={style.icon} iconColor={style.color} description={describeIt(childCount)} progress={progress} />
 
   const isActive = mode === 'full'
   const isNotification = mode === 'notification'
@@ -138,7 +147,7 @@ export function Endeavor(props: EndeavorProps) {
           </button>
         )}
         <ChildCount count={childCount} />
-        <StatusPill activity={activity} />
+        {activity ? <StatusPill activity={activity} /> : <PipelineStrip strip={strip ?? null} names={pipeNames} />}
       </div>
     </div>
   )
@@ -146,7 +155,7 @@ export function Endeavor(props: EndeavorProps) {
   const cardStyle = { borderColor: progressColor, ...heroStyle(heroId) }
 
   if (isNotification) {
-    const { icon: StageIcon } = activityStyle(activity)
+    const StageIcon = style.icon
     // No hero name: the same endeavor may be on the page too, and two elements can't share one
     return (
       <Card className={`relative flex flex-col overflow-hidden border border-trim transition-[filter] hover:brightness-110 ${onDismiss ? 'shadow-lg' : ''}`}>
@@ -162,7 +171,7 @@ export function Endeavor(props: EndeavorProps) {
               </p>
             )}
             <h2 className="flex flex-row items-center gap-1.5 text-base font-semibold break-words">
-              <StageIcon className="h-4 w-4 shrink-0" style={{ color: pillColor }} aria-label={describeActivity(activity, progress)} />
+              <StageIcon className="h-4 w-4 shrink-0" style={{ color: pillColor }} aria-label={describeIt()} />
               {link ? (
                 // Stretched over the whole card (it's `relative`), so clicking anywhere but the X opens it
                 <Link to={link} onClick={onOpen} className="after:absolute after:inset-0 focus:outline-none">
@@ -247,12 +256,11 @@ export function Endeavor(props: EndeavorProps) {
  * The chip: outline and a light fill in the progress colour, then the stage's icon in the stage's colour (or the node state's, between stages) and the title. Fills the
  * height of whatever holds it, so a container like the tree map can size it.
  */
-function EndeavorChip({ title, activity, progress, childCount }: { title: string; activity: EndeavorActivity; progress: Progress; childCount?: { complete: number; total: number } }) {
-  const { color: iconColor, icon: Icon } = activityStyle(activity)
+function EndeavorChip({ title, icon: Icon, iconColor, description, progress }: { title: string; icon: typeof Circle; iconColor: string; description: string; progress: Progress }) {
   const color = PROGRESS_COLORS[progress]
   return (
     <span
-      title={describeActivity(activity, progress, childCount)}
+      title={description}
       className="inline-flex h-full min-h-6 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[13px] transition-colors"
       style={{
         borderColor: color,

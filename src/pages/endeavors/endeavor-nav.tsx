@@ -1,9 +1,9 @@
-import { ChevronLeft, Folder, PenLine, Plus } from 'lucide-react'
+import { ChevronLeft, CircleDot, Folder, PenLine, Plus } from 'lucide-react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { Button, navLink, navNode, useHeaderBumpCtx, type NavItemData } from '@ui'
 import type { ProjectRef } from '../../../shared/api-types'
 import { InnerNav } from '../../components/nav/inner-nav'
-import { activityStyle } from '../../components/status-pill'
+import { pillColor } from '../../components/endeavor/pipeline-strip'
 import { projectPath, useRouteProject } from '../../lib/projects'
 import { ancestry, endeavorPath } from '../../lib/endeavor-path'
 import { NewEndeavorPage } from './new-endeavor'
@@ -91,13 +91,16 @@ function layoutItems(entries: SidebarEntry[], parent: string | null, ctx: Layout
           },
         })
       const root = ctx.roots.find((r) => r.id === entry.id)
-      const style = root ? activityStyle(root.activity) : undefined
-      const Icon = style?.icon
+      // The pill, plainly, until chunk 4 designs it: a dot coloured by whether something waits on you, the label on hover
       return navLink({
         id: entry.id,
         link: endeavorPath(ctx.project, entry.id),
         label: root?.title ?? entry.id,
-        icon: Icon ? <Icon style={{ color: style.color }} /> : undefined,
+        icon: root ? (
+          <span title={root.pill?.label ?? 'No pipeline'} className="inline-flex">
+            <CircleDot style={{ color: pillColor(root.pill, root.acting) }} />
+          </span>
+        ) : undefined,
         active,
       })
     })

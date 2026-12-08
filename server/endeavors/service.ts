@@ -1,8 +1,8 @@
-import type { EndeavorActivity, EndeavorStage, EndeavorView, NodeSummary, NodeState, ProjectEndeavors, PublishRuleRef, RootSummary, RunView } from '../../shared/api-types'
+import type { EndeavorView, NodeSummary, ProjectEndeavors, PublishRuleRef, RootSummary, RunView } from '../../shared/api-types'
 import { emit } from '../events'
 import { commitMessage, commitTree, gitMaybe, lines, revParse, showFile } from '../git'
-import { nodeStates } from './states'
-import { planAction, planStages, planView } from './scope'
+import { rootPipeline } from './states'
+import { planAction, planView, rootNow } from './scope'
 import { planId } from './plan'
 import { readState, updateState, type LiveRun } from '../state'
 import { fork } from '../worktree'
@@ -30,24 +30,6 @@ import {
 
 const isActing = (run: LiveRun | undefined) => Boolean(run && !run.halt)
 
-/**
- * A node's pill: Dialogue while its Dialogue is open; scoping while a plan covering it is worked
- * on or waits for Build plan, building once approved; otherwise its state.
- */
-function activityFor(id: string, state: NodeState, runs: Record<string, LiveRun>, plan?: { stage: EndeavorStage; run?: LiveRun }): EndeavorActivity {
-  const run = runs[id]
-  const inDialogue = state === 'discussing' || state === 'reopened' || (run?.agent === 'dialogue' && !run.halt)
-  if (!inDialogue && plan) {
-    return { stage: plan.stage, state, acting: isActing(plan.run), ...(plan.run?.halt ? { halt: plan.run.halt } : {}) }
-  }
-  return {
-    stage: inDialogue ? 'dialogue' : null,
-    state,
-    acting: isActing(run),
-    ...(run?.halt ? { halt: run.halt } : {}),
-  }
-}
-
 /** The publish rules on `complete`, by name and description (planning/rules.md, Publish rules). */
 export async function publishRules(dir: string): Promise<PublishRuleRef[]> {
   const complete = await completeBranch(dir)
@@ -69,13 +51,14 @@ export async function projectEndeavors(dir: string): Promise<ProjectEndeavors> {
     const { tree } = parseTree(root, files)
     const node = tree.nodes.get(root)
     if (!node) continue
-    const states = await nodeStates(dir, root, { rootId: root, nodes: new Map([[root, node]]) }, files)
+    const pipeline = await rootPipeline(dir, root, tree, files)
     const worktree = state.worktrees[root]
     roots.push({
       id: root,
       title: node.title,
       summary: summaryOf(node.explanation),
-      activity: activityFor(root, states.get(root)!, state.runs, planStages(state, [root]).get(root)),
+      pill: pipeline.state?.pill ?? null,
+      acting: Object.values(state.runs).some((r) => r.root === root && isActing(r)) || Object.values(state.pipeRuns).some((r) => r.root === root && r.status === 'running'),
       worktree: worktree && endeavorWorktree(dir, root) ? { path: worktree.path, port: worktree.port } : null,
     })
   }
@@ -106,14 +89,13 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
   const node = tree.nodes.get(id)
   if (!node) return null
   const state = readState(dir)
-  const states = await nodeStates(dir, root, tree, files)
-  const stages = planStages(state, tree.nodes.keys())
+  const pipeline = await rootPipeline(dir, root, tree, files)
   const nodes: NodeSummary[] = [...tree.nodes.values()].map((n) => ({
     id: n.id,
     parentId: parentOf(n.id),
     title: n.title,
     summary: summaryOf(n.explanation),
-    activity: activityFor(n.id, states.get(n.id)!, state.runs, stages.get(n.id)),
+    strip: pipeline.state?.strips.get(n.id) ?? null,
   }))
   // A scoping run is kept under the plan's ID, and shown on its target's card
   const run = state.runs[id] ?? state.runs[planId(id)]
@@ -127,7 +109,11 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
     explanation: node.explanation,
     answer: node.answer,
     dependsOn: node.dependsOn.map((dep) => ({ id: dep, title: tree.nodes.get(dep)?.title ?? dep })),
-    activity: activityFor(id, states.get(id)!, state.runs, stages.get(id)),
+    pipeline: pipeline.snapshot,
+    ...(pipeline.problem ? { pipelineProblem: pipeline.problem } : {}),
+    strip: pipeline.state?.strips.get(id) ?? null,
+    pill: pipeline.state?.pill ?? null,
+    starts: (pipeline.state?.starts ?? []).filter((s) => s.nodes.includes(id)),
     ancestors,
     nodes,
     dialogue: parseDialogue(files[`${id}.dialogue.md`]),
@@ -136,7 +122,7 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
     ...(id === root && node.publish ? { publish: node.publish } : {}),
     worktree: worktree && endeavorWorktree(dir, root) ? { path: worktree.path, port: worktree.port } : null,
     plan: await planView(dir, id, tree),
-    planAction: await planAction(dir, id, { files, tree, states }),
+    planAction: await planAction(dir, id, await rootNow(dir, root)),
   }
 }
 

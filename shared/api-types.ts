@@ -1,5 +1,8 @@
 /** Types shared by the local API (`server/`) and the app (`src/`). Keep this file free of Node or DOM imports. */
 
+import type { NodeStrip, PipeStart, PipelineSnapshot, RootPill } from './node-state'
+export type { NodeStrip, PipeStart, PipelineSnapshot, RootPill, Segment, SegmentState, WaitingFor, WaitingItem } from './node-state'
+
 export type AuthStatus = {
   loggedIn: boolean
   authMethod?: string
@@ -68,13 +71,6 @@ export type LayoutEntry = { id: string; parent: string | null } & ({ kind: 'fold
 export type EndeavorStage = 'dialogue' | 'scoping' | 'building' | 'reviewing' | 'sign-off' | 'publishing'
 
 /**
- * A node's state as worked out from its files and git (planning/language.md, Concepts). The root
- * has two more once everything is built (How a root ends): `signed-off`, merged into `complete`;
- * `shipped`, a finished publish procedure started from a commit that contains it.
- */
-export type NodeState = 'open' | 'sectioned' | 'discussing' | 'solved' | 'reopened' | 'built' | 'stale' | 'signed-off' | 'shipped'
-
-/**
  * Where a signed-off root's publish procedure is, for its pill (root only):
  * - `running`: a `run` step is going (stage `publishing`, acting).
  * - `confirm`: waiting at a `confirm` step for your Continue.
@@ -93,12 +89,6 @@ export type PublishPlace = { at: 'running' | 'confirm' | 'stopped' | 'aborted'; 
  *   false and it waits on your Retry.
  */
 export type RunHalt = 'paused' | 'failed'
-
-/**
- * What an endeavor's status pill shows: its stage if one is under way, otherwise its node
- * state. `acting` is true while an agent is running for it; `halt` when that run is paused or failed.
- */
-export type EndeavorActivity = { stage: EndeavorStage | null; state: NodeState; acting: boolean; halt?: RunHalt; publish?: PublishPlace }
 
 /**
  * Live figures for a running agent (planning/agents.md, Measuring and tuning). `resumesAt`
@@ -317,14 +307,15 @@ export type PublishRuleRef = { name: string; description: string }
 /** A new root before its first message: this machine only (planning/language.md, A new root). */
 export type DraftEntry = { id: string; parent: string | null; kind: 'draft'; title: string; publish: string }
 
-/** A root as the sidebar shows it. */
-export type RootSummary = { id: string; title: string; summary: string; activity: EndeavorActivity; worktree: { path: string; port: number } | null }
+/** A root as the sidebar shows it: its pill says where the whole tree is (`null` without a readable pipeline). */
+export type RootSummary = { id: string; title: string; summary: string; pill: RootPill | null; acting: boolean; worktree: { path: string; port: number } | null }
 
 /** A project's sidebar: the layout, its roots, this machine's drafts, and the publish kinds to pick from. */
 export type ProjectEndeavors = { layout: LayoutEntry[]; roots: RootSummary[]; drafts: DraftEntry[]; publishRules: PublishRuleRef[] }
 
 /** A node in the tree map or a child card. */
-export type NodeSummary = { id: string; parentId: string | null; title: string; summary: string; activity: EndeavorActivity }
+/** `strip` is `null` when the root has no readable pipeline. */
+export type NodeSummary = { id: string; parentId: string | null; title: string; summary: string; strip: NodeStrip | null }
 
 /** A failed or halted run's last word, for the card. */
 export type RunView = { stats: RunStats; halt?: RunHalt; failure?: RunFailure; agent: string; startedAt: string }
@@ -344,7 +335,15 @@ export type EndeavorView = {
   explanation: string
   answer: string | null
   dependsOn: { id: string; title: string }[]
-  activity: EndeavorActivity
+  /** Its root's pipeline snapshot, or `null` with `pipelineProblem` saying why. */
+  pipeline: PipelineSnapshot | null
+  pipelineProblem?: string
+  /** Where this node is in it (planning/conceptual/pipeline.md, Where a node is). */
+  strip: NodeStrip | null
+  /** Its root's pill. */
+  pill: RootPill | null
+  /** Every unit a pipe could start on that this node is in, with its wait, batch, context and overlap. */
+  starts: PipeStart[]
   /** Root first, this node's parent last. */
   ancestors: { id: string; title: string }[]
   /** Every node of its root, for the tree map and the child cards. */

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
-import type { DialogueTurn, NodeState } from '../../shared/api-types'
+import type { DialogueTurn } from '../../shared/api-types'
 import { DEFAULT_MODEL } from '../../shared/settings'
 import { agenticRulesFor } from '../../shared/pipeline'
 import { pipeRunSettings } from '../pipeline/catalog'
@@ -21,7 +21,7 @@ import {
   writeTree,
   yourName,
 } from '../endeavors/store'
-import { nodeStates } from '../endeavors/states'
+import { legacyStates, type LegacyState } from '../endeavors/legacy-states'
 import { fill, templateParts } from './prompts'
 import { agentName, clearRun, isRunning, onQueued, queueMessage, runAgent, ToolError, type AgentJob, type LiveSession, type ToolDef } from './sessions'
 
@@ -48,13 +48,13 @@ async function nodeOrError(dir: string, id: unknown): Promise<{ tree: Tree; node
 }
 
 /** The status line under a node's heading (tools.md, breadcrumb); none for a sectioned node. */
-export function statusLine(state: NodeState | undefined) {
+export function statusLine(state: LegacyState | undefined) {
   if (!state || state === 'sectioned') return null
   return state === 'solved' ? 'to build (new)' : state === 'stale' ? 'to build (stale)' : state
 }
 
 /** A node in full, then its ancestors' explanations, nearest first (planning/language.md, Breadcrumb read). */
-export function breadcrumb(tree: Tree, id: string, states?: Map<string, NodeState>): string {
+export function breadcrumb(tree: Tree, id: string, states?: Map<string, LegacyState>): string {
   const node = tree.nodes.get(id)!
   const out: string[] = [`# ${node.title} {#${id}}`]
   const status = states ? statusLine(states.get(id)) : node.children.length ? null : node.answer === null ? 'open' : 'solved'
@@ -184,7 +184,7 @@ export function breadcrumbTool(): ToolDef {
     run: async (s, args) => {
       fail('', checkFields('breadcrumb', args, { id: 'string' }))
       const { tree } = await nodeOrError(s.dir, args.id)
-      const states = await nodeStates(s.dir, tree.rootId, tree, await readRootFiles(s.dir, tree.rootId))
+      const states = await legacyStates(s.dir, tree.rootId, tree, await readRootFiles(s.dir, tree.rootId))
       return breadcrumb(tree, args.id as string, states)
     },
   }

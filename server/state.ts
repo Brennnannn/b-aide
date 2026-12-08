@@ -86,6 +86,25 @@ export type PlanRecord = {
   commit?: string
 }
 
+/**
+ * A run of a pipe on a unit, by `runKey(pipe, unit)` (planning/pipeline-build.md, chunk 2): the
+ * program state a node's strip adds to its approvals. The generic runner (chunk 3) writes these;
+ * until it does, Dialogue and scoping runs are read from `runs` and `plans` instead.
+ */
+export type PipeRunRecord = {
+  pipe: string
+  unit: string
+  root: string
+  /** The tree nodes it covers: its batch. */
+  nodes: string[]
+  status: 'running' | 'waiting' | 'paused' | 'failed'
+  waitingFor?: 'accept' | 'reply'
+  /** Paused: the node its concern waits on. */
+  pausedOn?: string
+}
+
+export const runKey = (pipe: string, unit: string) => `${unit}:${pipe}`
+
 /** A task of an approved plan, until the build stage runs it. */
 export type TaskRecord = { id: string; plan: string; root: string; status: 'queued'; queuedAt: string }
 
@@ -104,9 +123,11 @@ export type ProjectState = {
   plans: Record<string, PlanRecord>
   /** Tasks of approved plans, by task ID. */
   tasks: Record<string, TaskRecord>
+  /** Runs of pipes, by `runKey(pipe, unit)`. */
+  pipeRuns: Record<string, PipeRunRecord>
 }
 
-const empty = (): ProjectState => ({ worktrees: {}, sessions: {}, dialogueSessions: {}, runs: {}, drafts: [], pending: {}, plans: {}, tasks: {} })
+const empty = (): ProjectState => ({ worktrees: {}, sessions: {}, dialogueSessions: {}, runs: {}, drafts: [], pending: {}, plans: {}, tasks: {}, pipeRuns: {} })
 
 const cache = new Map<string, ProjectState>()
 

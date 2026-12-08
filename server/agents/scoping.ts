@@ -28,7 +28,7 @@ import {
   type RootNow,
 } from '../endeavors/scope'
 import { lineDiff, planChanges, planId, renderPlan, versionOf, type PlanDoc, type PlanRound } from '../endeavors/plan'
-import { buildCommits, filesFromBuilds, stateBranch, treeAt } from '../endeavors/states'
+import { buildCommits, filesFromBuilds, stateBranch, treeAt } from '../endeavors/legacy-states'
 import { endeavorWorktree, notePending, yourName } from '../endeavors/store'
 import { breadcrumbTool, reopenTool, statusLine } from './dialogue'
 import { runFolderFor } from './launch'

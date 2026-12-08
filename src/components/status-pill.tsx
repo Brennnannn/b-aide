@@ -1,6 +1,16 @@
 import { Check, Clock, Hammer, Hand, LoaderCircle, MessageCircle, PenLine, Send, Signature, Summary, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { TagFull } from '@ui'
-import type { EndeavorActivity, EndeavorStage, NodeState, PublishPlace } from '../../shared/api-types'
+import type { EndeavorStage, PublishPlace, RunHalt } from '../../shared/api-types'
+
+/**
+ * The old chain's node states and pill, now only for sample data (the notification tray, a new
+ * root before it exists) until chunk 4 of planning/pipeline-build.md designs the strip and the
+ * pill. Real nodes show their strip (`./endeavor/pipeline-strip.tsx`).
+ */
+export type NodeState = 'open' | 'sectioned' | 'discussing' | 'solved' | 'reopened' | 'built' | 'stale' | 'signed-off' | 'shipped'
+
+/** What a sample endeavor's status pill shows: its stage if one is under way, otherwise its node state. */
+export type EndeavorActivity = { stage: EndeavorStage | null; state: NodeState; acting: boolean; halt?: RunHalt; publish?: PublishPlace }
 
 /**
  * The endeavor palette, locked to Tailwind 500/600 shades. The stages walk backwards round the

@@ -17,6 +17,8 @@ export type EndNode = {
   children: string[]
   /** Root only: the publish rule picked when it was created. */
   publish?: string
+  /** Root only: the pipeline it runs, `b-aide/pipelines/<id>.md` (its snapshot is the copy on its endeavor branch). */
+  pipeline?: string
 }
 
 export type Tree = { rootId: string; nodes: Map<string, EndNode> }
@@ -144,8 +146,10 @@ export function parseTree(rootId: string, files: Record<string, string>): { tree
       }
       node.explanation = trimBlank(explanation).join('\n')
       if (id === rootId && meta.publish) node.publish = meta.publish
+      if (id === rootId && meta.pipeline) node.pipeline = meta.pipeline
     }
     if (meta.id === rootId && meta.publish && nodes.has(rootId)) nodes.get(rootId)!.publish = meta.publish
+    if (meta.id === rootId && meta.pipeline && nodes.has(rootId)) nodes.get(rootId)!.pipeline = meta.pipeline
   }
 
   for (const [parent, children] of order) {
@@ -198,7 +202,7 @@ export function fileOf(layout: Layout, id: string): string {
 export function renderFile(tree: Tree, layout: Layout, fileId: string): string {
   const head = tree.nodes.get(fileId)!
   const out: string[] = []
-  const meta = [`id: ${fileId}`, ...(fileId === tree.rootId && head.publish ? [`publish: ${head.publish}`] : [])]
+  const meta = [`id: ${fileId}`, ...(fileId === tree.rootId && head.publish ? [`publish: ${head.publish}`] : []), ...(fileId === tree.rootId && head.pipeline ? [`pipeline: ${head.pipeline}`] : [])]
   out.push(`---\n${meta.join('\n')}\n---`)
   const parent = parentOf(fileId)
   if (parent) {

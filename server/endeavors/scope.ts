@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import type { BuildPlan, EndeavorStage, NodeState, PlanAction } from '../../shared/api-types'
+import type { BuildPlan, PlanAction } from '../../shared/api-types'
 import { configDir } from '../config'
 import { commitMessage, gitMaybe, lines } from '../git'
-import { readState, updateState, type LiveRun, type ProjectState } from '../state'
+import { readState, updateState, type ProjectState } from '../state'
 import { fileOf, layoutFromFiles, parentOf, rootOf, summaryOf, type Tree } from './format'
 import {
   changedFields,
@@ -25,7 +25,7 @@ import {
   type SubmittedPlan,
   type Wait,
 } from './plan'
-import { buildCommits, nodeStates, treeAt } from './states'
+import { buildCommits, legacyStates, treeAt, type LegacyState } from './legacy-states'
 import { commitInEndeavor, completeBranch, endeavorBranch, endeavorWorktree, ENDEAVORS_DIR, loadTree, readRootFiles } from './store'
 
 /**
@@ -44,19 +44,19 @@ export const related = (a: string, b: string) => inSubtree(a, b) || inSubtree(b,
 export const subtreeIds = (tree: Tree, target: string) => [...tree.nodes.keys()].filter((id) => inSubtree(id, target))
 
 /** Leaves to build: solved and never built, or stale. */
-export const toBuildIds = (tree: Tree, states: Map<string, NodeState>, target: string) =>
+export const toBuildIds = (tree: Tree, states: Map<string, LegacyState>, target: string) =>
   subtreeIds(tree, target).filter((id) => {
     const state = states.get(id)
     return state === 'solved' || state === 'stale'
   })
 
-const designed = (state: NodeState | undefined) => state === 'sectioned' || state === 'solved' || state === 'built' || state === 'stale'
+const designed = (state: LegacyState | undefined) => state === 'sectioned' || state === 'solved' || state === 'built' || state === 'stale'
 
 /** Everything known about a root right now: its files, tree and node states. */
 export async function rootNow(dir: string, root: string) {
   const files = await readRootFiles(dir, root)
   const { tree } = await loadTree(dir, root)
-  const states = await nodeStates(dir, root, tree, files)
+  const states = await legacyStates(dir, root, tree, files)
   return { files, tree, states }
 }
 export type RootNow = Awaited<ReturnType<typeof rootNow>>
@@ -278,7 +278,7 @@ export async function answerChanges(dir: string, tree: Tree, target: string, bas
 }
 
 /** Whether a waiting draft no longer matches the design: Answers changed, or the nodes to build differ. */
-async function draftStale(dir: string, tree: Tree, states: Map<string, NodeState>, id: string, doc: PlanDoc) {
+async function draftStale(dir: string, tree: Tree, states: Map<string, LegacyState>, id: string, doc: PlanDoc) {
   const changes = await answerChanges(dir, tree, id, doc.base)
   const planned = new Set(doc.tasks.flatMap((t) => t.nodes.map((n) => n.id)))
   const toBuild = toBuildIds(tree, states, id)
@@ -388,7 +388,7 @@ export async function planAction(dir: string, id: string, here: RootNow): Promis
 export type PlanContext = {
   id: string
   tree: Tree
-  states: Map<string, NodeState>
+  states: Map<string, LegacyState>
   worktree: string
   catalog: Catalog
   repoFiles: string[]
@@ -739,18 +739,6 @@ export async function planView(dir: string, id: string, tree: Tree): Promise<Bui
   }
 }
 
-/** The stage plans put nodes in: scoping while a plan is worked on or waits, building once approved. */
-export function planStages(state: ProjectState, ids: Iterable<string>): Map<string, { stage: EndeavorStage; run?: LiveRun }> {
-  const out = new Map<string, { stage: EndeavorStage; run?: LiveRun }>()
-  const plans = Object.entries(state.plans).filter(([, rec]) => rec.status !== 'cancelled')
-  for (const id of ids) {
-    for (const [target, rec] of plans) {
-      if (!inSubtree(id, target)) continue
-      out.set(id, { stage: rec.status === 'approved' ? 'building' : 'scoping', run: state.runs[planId(target)] })
-    }
-  }
-  return out
-}
 
 // ---- Build plan ----
 

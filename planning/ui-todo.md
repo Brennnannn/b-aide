@@ -23,6 +23,10 @@ Built 2026-11-23, reviewed and revised 2026-11-25. It's in `src/components/notif
   - Should a history entry show that its node has since been handled?
 - **When the logic lands:** fire `notify` when a node's progress moves to awaiting action, with its breadcrumb, call `dismiss` when it leaves, and remove the sample data and the test button.
 
+## The pipeline strip, shown plainly
+
+Built 2026-12-08 as a stopgap, not for review: chunk 4 of [pipeline-build.md](pipeline-build.md) designs the strip and the pill, and you review that cold. Until then a real node's card shows one small square per pipe (filled, pulsing, ringed, hatched, dashed, red, empty) and its label, in place of the status pill (`src/components/endeavor/pipeline-strip.tsx`). The sidebar shows a dot per root, red when something waits on you, with the pill's words on hover. The card's body has a **Pipeline** disclosure listing each unit a pipe could start on, with its wait and batch. The old pill stays only for sample data (notifications, a new root).
+
 ## Pane layout
 
 `src/components/pane-layout/pane-layout.tsx`, which replaces `WorkPane`. `PaneLayout` takes `left` and `right` and a mode:

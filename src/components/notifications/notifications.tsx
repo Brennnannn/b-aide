@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { formatDistanceToNowStrict } from 'date-fns'
-import type { EndeavorActivity } from '../../../shared/api-types'
+import type { EndeavorActivity } from '../status-pill'
 import { useKeybind, useSettings } from '../../lib/settings-context'
 import { playNotificationSound } from '../../lib/notification-sound'
 import { Endeavor } from '../endeavor/endeavor'
