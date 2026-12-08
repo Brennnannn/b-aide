@@ -327,6 +327,16 @@ export type RunView = { stats: RunStats; halt?: RunHalt; failure?: RunFailure; a
  */
 export type PlanAction = { kind: 'plan-build'; revises: boolean } | { kind: 'build-plan' } | { kind: 'blocked'; reason: string }
 
+/** A pipe's run on a unit, as the card shows it; `offer` while it waits for your Accept. */
+export type PipeRunView = {
+  pipe: string
+  unit: string
+  status: 'running' | 'waiting' | 'paused' | 'failed'
+  waitingFor?: 'accept' | 'reply'
+  pausedOn?: string
+  offer?: { summary: string; commit: string | null }
+}
+
 /** Everything the work pane shows for one endeavor. */
 export type EndeavorView = {
   id: string
@@ -348,8 +358,10 @@ export type EndeavorView = {
   ancestors: { id: string; title: string }[]
   /** Every node of its root, for the tree map and the child cards. */
   nodes: NodeSummary[]
-  /** Its Dialogue's turns, or `null` when it has none. */
-  dialogue: DialogueTurn[] | null
+  /** The conversations of runs on units whose top is this node (`<unit>.<pipe>.dialogue.md`), in pipe order. */
+  conversations: { pipe: string; unit: string; turns: DialogueTurn[] }[]
+  /** The run on this node the card acts on: one waiting on you first, then one going, failed or paused (earliest pipe first). */
+  pipeRun: PipeRunView | null
   run: RunView | null
   /** Messages you sent while its agent was running, delivered when it finishes its turn. */
   queued: string[]

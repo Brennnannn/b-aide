@@ -5,7 +5,7 @@ import { readSettings } from '../config'
 import { emit } from '../events'
 import { readState, updateState, type LiveRun, type SessionAgent, type SessionRecord } from '../state'
 import { logCall, logRun, newToken, startRun, type RunEnd, type RunHandle } from './launch'
-import { systemText } from './prompts'
+import { loadPrompt, systemText } from './prompts'
 
 /**
  * Every agent session B-aide runs, through one path (planning/agents.md, Coming back and When a
@@ -30,10 +30,12 @@ export type LiveSession = {
   dir: string
   id: string
   agent: SessionAgent
-  /** What it's for: a node, task or fix ID. */
+  /** What it's for: a node, task or fix ID, or a pipe run's `runKey(pipe, unit)`. */
   for: string
   root: string
   cwd: string
+  /** A pipe's run: the pipe, its unit and the tree nodes it covers. */
+  pipe?: PipeContext
   token: string
   tools: ToolDef[]
   /** Per run: reset at every start. Tools use it for one-per-turn checks. */
@@ -47,13 +49,19 @@ const handles = new Map<string, RunHandle>()
 const MODEL_NAMES: Record<string, string> = { fable: 'Claude Fable 5.2', opus: 'Claude Opus 5.5', sonnet: 'Claude Sonnet 5.5', haiku: 'Claude Haiku 5.5' }
 export const agentName = (modelRef: string) => MODEL_NAMES[modelRef.split('/')[1] ?? ''] ?? 'Claude'
 
+/** What a pipe's tools need to know about the run they're in. */
+export type PipeContext = { id: string; name: string; unit: string; nodes: string[] }
+
 export type AgentJob = {
   dir: string
   agent: SessionAgent
-  /** The key its session is kept under, and its run shown on: the node, task or fix ID. */
+  /** The key its session is kept under, and its run shown on: the node, task or fix ID, or a pipe run's `runKey(pipe, unit)`. */
   for: string
   root: string
   cwd: string
+  pipe?: PipeContext
+  /** The system text's parts before the agentic rules; by default the shared block then the agent's own prompt file. */
+  system?: string[]
   /** The agentic rules of its pipe, in the order they're injected. */
   rules: AgenticRule[]
   /** From its pipe's file (planning/conceptual/pipeline.md, What a pipe holds). */
@@ -132,11 +140,11 @@ export async function runAgent(job: AgentJob, how: 'fresh' | 'auto' | 'retry' = 
           runs: 0,
         }
   const token = newToken()
-  const session: LiveSession = { dir: job.dir, id: record.id, agent: job.agent, for: job.for, root: job.root, cwd: job.cwd, token, tools: job.tools, turn: {} }
+  const session: LiveSession = { dir: job.dir, id: record.id, agent: job.agent, for: job.for, root: job.root, cwd: job.cwd, ...(job.pipe ? { pipe: job.pipe } : {}), token, tools: job.tools, turn: {} }
   live.set(record.id, session)
 
   const message = retryMessage && resume ? retryMessage : resume ? await job.resumed(record.id) : await job.fresh(record.id)
-  const system = resume ? '' : await systemText(job.agent, job.cwd, job.rules)
+  const system = resume ? '' : await systemText(job.system ?? [loadPrompt('shared'), loadPrompt(job.agent)], job.cwd, job.rules)
   const startedAt = new Date().toISOString()
   const startContext = { value: 0 }
   const queued = state.runs[job.for]?.queued ?? []
@@ -220,6 +228,7 @@ async function onRunEnd(job: AgentJob, session: LiveSession, record: SessionReco
   logRun({
     project: job.dir,
     agent: job.agent,
+    ...(job.pipe ? { pipe: job.pipe.id, unit: job.pipe.unit } : {}),
     for: job.for,
     session: record.id,
     how: meta.how,
@@ -301,7 +310,7 @@ function markAttempt(job: AgentJob, attempt: number) {
   if (session) session.turn.attempt = attempt
 }
 
-/** Delivery for messages queued while an agent ran; each job decides how (a Dialogue appends your turns). */
+/** Delivery for messages queued while an agent ran; each job decides how (a pipe's run appends your turns to its conversation). */
 const queueHandlers = new Map<SessionAgent, (job: AgentJob, messages: string[]) => Promise<void>>()
 export const onQueued = (agent: SessionAgent, handler: (job: AgentJob, messages: string[]) => Promise<void>) => queueHandlers.set(agent, handler)
 async function deliverQueued(job: AgentJob, messages: string[]) {

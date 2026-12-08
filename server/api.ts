@@ -9,9 +9,9 @@ import { pickFolder } from './pick-folder'
 import { inspectProject } from './project-inspect'
 import { commitSetupCommand, setUpProject } from './setup-project'
 import type { DraftEntry, LayoutEntry } from '../shared/api-types'
-import { handleAgentRoute, stopRun } from './agents/sessions'
+import { handleAgentRoute } from './agents/sessions'
 import { noteApiOrigin } from './agents/launch'
-import { dialogueFinalize, dialogueMessage, dialogueRetry } from './agents/dialogue'
+import { nodeAccept, nodeHasPipeRun, nodeMessage, nodeRetry, nodeStart, nodeStop, startFirstPipe } from './pipeline/runner'
 import { buildPlan, hasScopingRun, messageIsFeedback, planBuild, planFeedback, scopingRetry, scopingStop } from './agents/scoping'
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
 import { readCatalog } from './pipeline/catalog'
@@ -104,8 +104,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const dir = project(body.project)
       if (!body.draft || !body.message?.trim()) return send(res, 400, { error: 'A draft and a message are needed.' })
       const id = await createRoot(dir, body.draft, body.message)
-      // The Dialogue starts on the message, which is already the opening turn
-      void dialogueMessage(dir, id, body.message, true).catch((error: unknown) => console.error('Dialogue failed to start', error))
+      // The root's first pipe starts on the message
+      void startFirstPipe(dir, id, body.message).catch((error: unknown) => console.error('The first pipe failed to start', error))
       return send(res, 200, { id })
     }
 
@@ -115,24 +115,26 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
 
     case 'POST /api/endeavor/message':
-    case 'POST /api/endeavor/finalize':
+    case 'POST /api/endeavor/start':
+    case 'POST /api/endeavor/accept':
     case 'POST /api/endeavor/retry':
     case 'POST /api/endeavor/stop':
     case 'POST /api/endeavor/plan-build':
     case 'POST /api/endeavor/build-plan': {
-      const body = await readJson<{ project?: string; id?: string; text?: string }>(req)
+      const body = await readJson<{ project?: string; id?: string; text?: string; pipe?: string }>(req)
       const dir = project(body.project)
       const id = body.id ?? ''
       const action = url.pathname.split('/').pop()
-      // A node's card is one place: a waiting plan's message box takes feedback, and its scoping run's Stop and Retry
-      const scoping = hasScopingRun(dir, id)
-      if (action === 'message') await (messageIsFeedback(dir, id) ? planFeedback(dir, id, body.text ?? '') : dialogueMessage(dir, id, body.text ?? ''))
-      else if (action === 'finalize') await dialogueFinalize(dir, id)
-      else if (action === 'retry') await (scoping ? scopingRetry(dir, id) : dialogueRetry(dir, id))
+      // A node's card is one place: a pipe's run on it, or (until chunk 6) a waiting plan's feedback and its scoping run's Stop and Retry
+      const scoping = hasScopingRun(dir, id) && !(await nodeHasPipeRun(dir, id))
+      if (action === 'message') await (messageIsFeedback(dir, id) ? planFeedback(dir, id, body.text ?? '') : nodeMessage(dir, id, body.text ?? ''))
+      else if (action === 'start') await nodeStart(dir, id, body.pipe ?? '')
+      else if (action === 'accept') await nodeAccept(dir, id)
+      else if (action === 'retry') await (scoping ? scopingRetry(dir, id) : nodeRetry(dir, id))
       else if (action === 'plan-build') await planBuild(dir, id)
       else if (action === 'build-plan') await buildPlan(dir, id)
       else if (scoping) scopingStop(dir, id)
-      else stopRun(dir, id)
+      else await nodeStop(dir, id)
       return send(res, 200, { ok: true })
     }
 

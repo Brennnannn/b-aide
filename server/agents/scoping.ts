@@ -30,7 +30,7 @@ import {
 import { lineDiff, planChanges, planId, renderPlan, versionOf, type PlanDoc, type PlanRound } from '../endeavors/plan'
 import { buildCommits, filesFromBuilds, stateBranch, treeAt } from '../endeavors/legacy-states'
 import { endeavorWorktree, notePending, yourName } from '../endeavors/store'
-import { breadcrumbTool, reopenTool, statusLine } from './dialogue'
+import { breadcrumbTool, reopenTool, statusLine } from './legacy-tools'
 import { runFolderFor } from './launch'
 import { fill, templateParts } from './prompts'
 import { agentName, clearRun, isRunning, onQueued, queueMessage, runAgent, stopRun, ToolError, type AgentJob, type ToolDef } from './sessions'

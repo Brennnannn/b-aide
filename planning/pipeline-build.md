@@ -106,9 +106,14 @@ The base prompt.
 | `reply`, `breadcrumb` | every agent pipe | As today |
 | `suggest_change({ kind: "rule" \| "pipe", name?, proposal })` | every agent pipe | Lands in the run's log for Accept or Dismiss |
 | `write_answer`, `create_child`, `update_child`, `delete_child` | node pipes | Build an Answer or Sections |
+| `history` | node pipes | A node's earlier conversation with this pipe, as it stood when an approval closed it (kept from Dialogue, decided 2026-12-08, your call) |
 | `write_pipe` | the plumber | Changes this pipe's fields and prompt, checked at once |
 
 A run that ends without calling either verb is waiting on you: its reply is the question, as a Dialogue turn is today.
+
+**Approves: you always waits for your Accept** (decided 2026-12-08, your call), conversational pipe or not: code can't tell one from another, since conversational is only how the prompt is worded. The agent offers once it reads your words as agreement, and you confirm with Accept, or Decline with your words. A pipe that should land on its own offer is set to approves: automatically.
+
+**Your press restarts a pipe on a unit it has already approved** (decided 2026-12-08, your call): a manual Start, or writing on the node, works once the pipe's wait is met and nothing overlaps, even with an empty batch, and then runs on the whole unit. That's how a node's approved Answer is reopened. It's never asked for (no ring), and an automatic pipe never starts this way. `PipeStart.pressable` says so.
 
 ## No built-in default pipeline
 
@@ -158,6 +163,7 @@ Run them in order unless "Can run beside" says otherwise. Each chunk lists the p
 - `offer_approval` with Approves you or automatically. Accept and decline (decline sends your words to the agent). Starts manually with an optional message. Starts automatically once the wait is met. A compare-and-swap landing on every approval.
 - Port Dialogue onto it as the first pipe of a test pipeline on the scratch project: `finalize_answer` and `finalize_sections` go, `write_answer` with `offer_approval` replace them. Delete the Dialogue-only code paths.
 - **Done when:** on the scratch project, a root's Dialogue runs from your first message to an approved Answer and to a Split whose children start at the first pipe, all through the generic runner, and the node shows Dialogue approved.
+- **Built 2026-12-08** (branch `pipeline/03-runner`). The runner is `server/pipeline/runner.ts`; its tools are `tools.ts`, and the approval commits and their compare-and-swap landing are `approvals.ts`. `sessions.ts` takes a job's system parts and a pipe context; a pipe's run is agent `pipe`, keyed `runKey(pipe, unit)` in `runs`, `pipeRuns` and its session. System text: `server/prompts/pipe.md` (the shared block), `pipe.node.md` for a node pipe, the base prompt, then agentic rules. First message: `pipe.first-message.md`. On an offer, the approval as it would land is kept under `refs/b-aide/offers/<pipe>/<unit>` for chunk 4's approval view; Accept builds it again on the tip as it is then. An approval of an unchanged artifact whose nodes are already current makes no approval commit (only the conversation is committed and closed). Pipes that start automatically are started after every landing. Dialogue, `finalize_answer`, `finalize_sections`, Finalize and the old `<node>.dialogue.md` conversations are gone. Today's `server/prompts/dialogue*.md` are in git history. Left for later chunks: runs only on node units (node pipes, and artifact pipes after them; consolidations are chunk 6). `throw_concern` at an earlier pipe opens that pipe's conversation on the nodes and pauses the thrower, but nothing resumes it except your reply (chunk 7). No `suggest_change` yet (chunks 9 and 11). No mechanical rules at the exit (chunk 5). Nothing starts automatically on app start, only after a landing. Scoping still reads conversations under the old names, and shows only where the pipeline has a `scope` pipe (chunk 6).
 
 ### 4. The node strip, the pill and the approval view
 

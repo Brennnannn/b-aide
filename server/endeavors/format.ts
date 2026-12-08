@@ -47,7 +47,8 @@ export function summaryOf(explanation: string) {
 }
 
 export const fileName = (id: string) => `${id}.md`
-export const dialogueFileName = (id: string) => `${id}.dialogue.md`
+/** A run's conversation (planning/pipeline-build.md, Units, artifacts and conversations): `<unit>.<pipe id>.dialogue.md`. */
+export const conversationFileName = (unit: string, pipe: string) => `${unit}.${pipe}.dialogue.md`
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*$/
 const ID_TAG = /\s*\{#([a-z0-9][a-z0-9.-]*)\}\s*$/

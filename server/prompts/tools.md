@@ -4,8 +4,10 @@ code checks, and the wording of what comes back. The system text says when and w
 each tool; this says what it takes.
 
 Roles and their tools:
-- dialogue: breadcrumb, reopen, reply, history, finalize_answer, create_child, update_child,
-  delete_child, finalize_sections
+- an agent pipe: breadcrumb, reply, offer_approval, throw_concern; a node pipe adds history,
+  write_answer, create_child, update_child, delete_child. Their descriptions are in
+  server/pipeline/tools.ts (planning/pipeline-build.md, Agent tools); the sections below for
+  Dialogue's old tools are kept until chunk 13 rewrites this file.
 - scoping: breadcrumb, reopen, submit_plan
 - build: breadcrumb, reopen, reply, submit
 - legislator: breadcrumb, reopen, reply, write_rule, write_rule_file, delete_rule, try_rule

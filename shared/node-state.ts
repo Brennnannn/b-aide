@@ -89,6 +89,10 @@ export type RootPill = { label: string; waiting: WaitingItem[] }
  * - `overlap`: nodes in a run of this pipe or a later one, which stops it starting;
  * - `waitsOnYou`: it starts manually, can start, and is where your Start is asked for (for a
  *   sub-tree pipe, the topmost such node: a node inside it isn't asked separately).
+ * - `pressable`: it starts manually and your press would start it now: the wait is met and
+ *   nothing overlaps, even when the batch is empty. Pressed on a unit it has already approved,
+ *   it runs again on the whole unit (a node's Dialogue reopened, decided 2026-12-08); that's
+ *   never asked for, and an automatic pipe never starts this way.
  */
 export type PipeStart = {
   pipe: string
@@ -102,6 +106,7 @@ export type PipeStart = {
   overlap: string[]
   startable: boolean
   waitsOnYou: boolean
+  pressable: boolean
 }
 
 export type PipelineState = {
@@ -183,6 +188,7 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
       overlap,
       startable,
       waitsOnYou: false,
+      pressable: pipes[i]!.starts === 'manually' && waitingOn.length === 0 && overlap.length === 0,
     }
   }
 

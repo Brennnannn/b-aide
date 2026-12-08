@@ -140,7 +140,7 @@ export async function readCatalog(dir: string): Promise<PipelineCatalog> {
 }
 
 /**
- * What a run of an agent pipe uses from its file, until chunk 3's runner reads pipes itself: the
+ * What scoping uses from its pipe's file, until chunk 6 ports it onto the pipe runner: the
  * model, effort and turn limit of `pipeId` on `complete`'s tip, or `fallback` when the project
  * has no such agent pipe.
  */

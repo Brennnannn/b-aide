@@ -39,7 +39,8 @@ export const api = {
   endeavor: (project: string, id: string) => request<EndeavorView>('GET', `/api/endeavor?${new URLSearchParams({ project, id })}`),
   /** Your message in the node's Dialogue, or feedback on its waiting plan (queued while its session runs). */
   sendMessage: (project: string, id: string, text: string) => request<{ ok: boolean }>('POST', '/api/endeavor/message', { project, id, text }),
-  finalize: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/finalize', { project, id }),
+  startPipe: (project: string, id: string, pipe: string) => request<{ ok: boolean }>('POST', '/api/endeavor/start', { project, id, pipe }),
+  accept: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/accept', { project, id }),
   retry: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/retry', { project, id }),
   stop: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/stop', { project, id }),
   /** Plan build: starts the scoping session for the node's subtree (or revises its earlier plan). */

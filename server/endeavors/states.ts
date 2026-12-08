@@ -1,5 +1,5 @@
 import { parsePipe, parsePipeline, SIGN_OFF } from '../../shared/pipeline'
-import { pipelineState, type Approval, type PipelineSnapshot, type PipelineState, type RunState, type StateNode } from '../../shared/node-state'
+import { pipelineState, unitTop, type Approval, type PipelineSnapshot, type PipelineState, type RunState, type StateNode } from '../../shared/node-state'
 import { gitMaybe, revParse, showFile } from '../git'
 import { PIPELINES_DIR, PIPES_DIR } from '../pipeline/catalog'
 import { readState, type ProjectState } from '../state'
@@ -69,35 +69,26 @@ export async function readSnapshot(dir: string, root: string, pipelineId: string
 }
 
 /**
- * The root's runs, from B-aide's state. Runs of pipes (`pipeRuns`) are the generic runner's
- * (chunk 3). Until it lands, today's Dialogue and scoping are read as the runs of the pipes
- * with IDs `dialogue` and `scope`, as their settings already are: a Dialogue file with nothing
- * running is Dialogue waiting on your reply, and a waiting draft plan is Scope waiting on your Accept.
+ * The root's runs, from B-aide's state: the pipe runner's `pipeRuns`, with a process's own record
+ * (`runs`, same key) deciding running or failed while there is one. A conversation file with no
+ * run record is that pipe waiting on your reply on its unit (a seed from a Split, or a concern's
+ * reason). Until chunk 6 ports Scope, a scoping plan is read as the run of a pipe with ID `scope`.
  */
 function runsOf(state: ProjectState, root: string, tree: Tree, files: Record<string, string>, snapshot: PipelineSnapshot): RunState[] {
   const has = (pipe: string) => snapshot.pipes.some((p) => p.id === pipe)
-  const runs: RunState[] = Object.values(state.pipeRuns)
-    .filter((r) => r.root === root)
-    .map((r) => ({ pipe: r.pipe, unit: r.unit, nodes: r.nodes, status: r.status, ...(r.waitingFor ? { waitingFor: r.waitingFor } : {}), ...(r.pausedOn ? { pausedOn: r.pausedOn } : {}) }))
-  const covered = (pipe: string, node: string) => runs.some((r) => r.pipe === pipe && r.nodes.includes(node))
+  const runs: RunState[] = Object.entries(state.pipeRuns)
+    .filter(([, r]) => r.root === root)
+    .map(([key, r]) => {
+      const live = state.runs[key]
+      const status = live ? (live.halt === 'failed' ? 'failed' : 'running') : r.status
+      return { pipe: r.pipe, unit: r.unit, nodes: r.nodes, status, ...(status === 'waiting' && r.waitingFor ? { waitingFor: r.waitingFor } : {}), ...(status === 'paused' && r.pausedOn ? { pausedOn: r.pausedOn } : {}) }
+    })
 
-  // A conversation file with no run going: the run is waiting on your reply
   for (const name of Object.keys(files)) {
-    if (!name.endsWith('.dialogue.md')) continue
-    const stem = name.slice(0, -'.dialogue.md'.length)
-    const dot = stem.lastIndexOf('.')
-    // `<unit>.<pipe>.dialogue.md`, or today's `<node>.dialogue.md` for Dialogue
-    const [unit, pipe] = dot > 0 && has(stem.slice(dot + 1)) && tree.nodes.has(stem.slice(0, dot)) ? [stem.slice(0, dot), stem.slice(dot + 1)] : [stem, 'dialogue']
-    if (!has(pipe) || !tree.nodes.has(unit) || covered(pipe, unit)) continue
-    const live = state.runs[unit]
-    if (pipe === 'dialogue' && live?.agent === 'dialogue') continue
-    runs.push({ pipe, unit, nodes: [unit], status: 'waiting', waitingFor: 'reply' })
+    const found = conversationOf(name, tree, has)
+    if (!found || runs.some((r) => r.pipe === found.pipe && r.unit === found.unit)) continue
+    runs.push({ pipe: found.pipe, unit: found.unit, nodes: [unitTop(found.unit)], status: 'waiting', waitingFor: 'reply' })
   }
-  if (has('dialogue'))
-    for (const run of Object.values(state.runs)) {
-      if (run.root !== root || run.agent !== 'dialogue' || !tree.nodes.has(run.for) || covered('dialogue', run.for)) continue
-      runs.push({ pipe: 'dialogue', unit: run.for, nodes: [run.for], status: run.halt === 'failed' ? 'failed' : 'running' })
-    }
   if (has('scope'))
     for (const [target, plan] of Object.entries(state.plans)) {
       if (!tree.nodes.has(target) || (plan.status !== 'scoping' && plan.status !== 'draft')) continue
@@ -109,6 +100,17 @@ function runsOf(state: ProjectState, root: string, tree: Tree, files: Record<str
       runs.push({ pipe: 'scope', unit, nodes, status, ...(status === 'waiting' ? { waitingFor: 'accept' as const } : {}) })
     }
   return runs
+}
+
+/** `<unit>.<pipe>.dialogue.md` → its unit and pipe, when the pipe is in the snapshot and the unit's top node exists. */
+export function conversationOf(name: string, tree: Tree, has: (pipe: string) => boolean): { unit: string; pipe: string } | null {
+  if (!name.endsWith('.dialogue.md')) return null
+  const stem = name.slice(0, -'.dialogue.md'.length)
+  const dot = stem.lastIndexOf('.')
+  if (dot <= 0) return null
+  const unit = stem.slice(0, dot)
+  const pipe = stem.slice(dot + 1)
+  return has(pipe) && tree.nodes.has(unitTop(unit)) ? { unit, pipe } : null
 }
 
 export type RootPipeline = { snapshot: PipelineSnapshot | null; problem?: string; state: PipelineState | null }

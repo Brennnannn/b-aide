@@ -55,10 +55,14 @@ function Turn({ turn }: { turn: DialogueTurn }) {
   )
 }
 
-/** The card's body: what the node is, its Answer (or its build plan, once it has one), then its Dialogue. */
+/**
+ * The card's body: what the node is, its Answer (or its build plan, once it has one), what a run
+ * offers for your Accept, then the conversations of its runs (labelled by pipe when there are several).
+ */
 function Body({ view, nodeLink }: { view: EndeavorView; nodeLink: (id: string) => string }) {
-  const opening = view.dialogue?.[0]
-  // A new root's explanation is its first message, which is also the Dialogue's opening turn: show it once
+  const name = (pipe: string) => view.pipeline?.pipes.find((p) => p.id === pipe)?.name ?? pipe
+  const opening = view.conversations[0]?.turns[0]
+  // A new root's explanation is its first message, which is also its first conversation's opening turn: show it once
   const explanationIsOpening = Boolean(opening && opening.who === 'you' && opening.text.trim() === view.explanation.trim())
   return (
     <div className="flex flex-col gap-3">
@@ -71,13 +75,22 @@ function Body({ view, nodeLink }: { view: EndeavorView; nodeLink: (id: string) =
           <Markdown text={view.answer || '(empty)'} />
         </div>
       )}
-      {view.dialogue && view.dialogue.length > 0 && (
-        <div className="flex flex-col pt-1">
-          {view.dialogue.map((turn, i) => (
-            <Turn key={i} turn={turn} />
-          ))}
+      {view.pipeRun?.offer && (
+        <div className="flex flex-col gap-1 rounded-lg border border-trim p-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">{name(view.pipeRun.pipe)} offers its approval</div>
+          <Markdown text={view.pipeRun.offer.summary} />
         </div>
       )}
+      {view.conversations
+        .filter((c) => c.turns.length > 0)
+        .map((c) => (
+          <div key={`${c.pipe} ${c.unit}`} className="flex flex-col pt-1">
+            {view.conversations.length > 1 && <div className="pb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">{name(c.pipe)}</div>}
+            {c.turns.map((turn, i) => (
+              <Turn key={i} turn={turn} />
+            ))}
+          </div>
+        ))}
       {view.run?.halt === 'failed' && view.run.failure && <RunFailureView agent={view.run.agent[0]!.toUpperCase() + view.run.agent.slice(1)} failure={view.run.failure} />}
       {view.planAction?.kind === 'blocked' && <p className="text-sm text-text-muted">Plan build isn’t available. {view.planAction.reason}</p>}
       <PipelineDetails view={view} />
@@ -157,28 +170,35 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   const acting = Boolean(view.run && !view.run.halt)
   const color = ENDEAVOR_COLORS.idle
   const muted = 'var(--color-text-muted)'
-  const dialogueOpen = view.dialogue !== null
+  const pipeName = (pipe: string) => pipeNames[pipe] ?? pipe
+  const pipeRun = view.pipeRun
+  // Manual pipes your press would start here, the one asked for first (chunk 4 designs these controls)
+  const starts = view.starts.filter((s) => s.at === id && s.pressable).sort((a, b) => Number(b.waitsOnYou) - Number(a.waitsOnYou))
   const actions: ActionItem[] = acting
     ? [{ label: 'Stop', color: muted, onClick: act('Stop', () => api.stop(project.dir, id)) }]
-    : view.run?.halt === 'failed'
+    : view.run?.halt === 'failed' || pipeRun?.status === 'failed'
       ? [{ label: 'Retry', color, onClick: act('Retry', () => api.retry(project.dir, id)) }]
-      : dialogueOpen && view.dialogue!.some((t) => t.who === 'claude')
-        ? [{ label: 'Finalize', color, onClick: act('Finalize', () => api.finalize(project.dir, id)) }]
+      : pipeRun?.waitingFor === 'accept'
+        ? [{ label: `Accept ${pipeName(pipeRun.pipe)}`, color, onClick: act(`Accept ${pipeName(pipeRun.pipe)}`, () => api.accept(project.dir, id)) }]
         : view.planAction?.kind === 'build-plan'
           ? [{ label: 'Build plan', color, onClick: act('Build plan', () => api.buildPlan(project.dir, id)) }]
           : view.planAction?.kind === 'plan-build'
             ? [{ label: 'Plan build', color, onClick: act('Plan build', () => api.planBuild(project.dir, id)) }]
-            : []
+            : pipeRun
+              ? []
+              : starts.map((s) => ({ label: `Start ${pipeName(s.pipe)}`, color: s.waitsOnYou ? color : muted, onClick: act(`Start ${pipeName(s.pipe)}`, () => api.startPipe(project.dir, id, s.pipe)) }))
 
   // While its plan is scoped or waits for Build plan, the message box takes feedback on the plan
   const planFeedback = view.run?.agent === 'scoping' || Boolean(view.plan && !view.plan.tasks.some((t) => t.run))
   const placeholder = planFeedback
     ? 'Feedback on the plan'
-    : dialogueOpen
-      ? 'Reply'
-      : view.answer !== null || children.length
-        ? 'Write to reopen the Dialogue'
-        : 'Write to start the Dialogue'
+    : pipeRun?.waitingFor === 'accept'
+      ? `Decline ${pipeName(pipeRun.pipe)}: say what to change`
+      : pipeRun
+        ? 'Reply'
+        : starts[0]
+          ? `Write to start ${pipeName(starts[0].pipe)}`
+          : 'Nothing here takes a message now'
 
   const mapNodes: TreeMapNode[] = view.nodes.map((node) => ({
     id: node.id,

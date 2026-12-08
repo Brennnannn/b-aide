@@ -1,0 +1,384 @@
+import { createHash } from 'node:crypto'
+import type { DialogueTurn } from '../../shared/api-types'
+import { unitTop, type PipeStart } from '../../shared/node-state'
+import { agenticRulesFor, type AgentPipe } from '../../shared/pipeline'
+import { emit } from '../events'
+import { git, gitMaybe } from '../git'
+import { readState, runKey, updateState, type PipeRunRecord } from '../state'
+import { parseTree, rootOf, type Tree } from '../endeavors/format'
+import { approvalsOn, rootPipeline, stateBranch } from '../endeavors/states'
+import { appendTurn, endeavorWorktree, readConversation, readRootFiles, yourName } from '../endeavors/store'
+import { fill, loadPrompt, templateParts } from '../agents/prompts'
+import { clearRun, isRunning, onQueued, queueMessage, runAgent, stopRun, type AgentJob, type PipeContext } from '../agents/sessions'
+import { landApproval, onLanded } from './approvals'
+import { readCatalog } from './catalog'
+import { approvalDraft, pipeBreadcrumb, pipeTools } from './tools'
+
+/**
+ * The agent-pipe runner (planning/pipeline-build.md, chunk 3): any agent pipe of a root's
+ * snapshot, run on a unit through the one session path (`agents/sessions.ts`), keyed by pipe and
+ * unit. Its system text is B-aide's shared block (plus the tree tools' part for a node pipe), the
+ * pipe's base prompt, then its agentic rules; its first message is B-aide's one template; its
+ * turns come from the pipe's limit. A run ends by offering its approval, throwing a concern, or
+ * neither, which leaves it waiting on your reply. You start a manual pipe (with an optional
+ * message), Accept or Decline what it offers, reply, Stop and Retry; a pipe that starts
+ * automatically starts once its wait is met, after every landing.
+ *
+ * Runs here: agent pipes that apply to a node, and artifact pipes on a node's artifact. Sub-tree
+ * and root pipes come with chunk 6, mechanical pipes with chunk 5, Sign-off with chunk 8.
+ */
+
+type Trigger = { kind: 'start'; message: boolean } | { kind: 'reply' } | { kind: 'declined' } | { kind: 'retry' }
+
+/** A pipe's run as code needs it: the pipe's file, its place in the snapshot, the unit, and where it works. */
+type RunContext = { dir: string; root: string; pipe: AgentPipe; context: PipeContext; settings: Parameters<typeof pipeTools>[0]; index: number; worktree: string; tree: Tree; start: PipeStart | undefined }
+
+async function runContext(dir: string, pipeId: string, unit: string): Promise<RunContext> {
+  const root = rootOf(unit)
+  const files = await readRootFiles(dir, root)
+  const { tree } = parseTree(root, files)
+  const pipeline = await rootPipeline(dir, root, tree, files)
+  if (!pipeline.snapshot) throw new Error(pipeline.problem ?? `${root} has no pipeline.`)
+  const index = pipeline.snapshot.pipes.findIndex((p) => p.id === pipeId)
+  const step = pipeline.snapshot.pipes[index]
+  if (!step) throw new Error(`${pipeId} isn't in ${root}'s pipeline.`)
+  const catalog = await readCatalog(dir)
+  const pipe = catalog.pipes.find((p) => p.id === pipeId)
+  if (!pipe) throw new Error(`There's no b-aide/pipes/${pipeId}/pipe.md on ${catalog.completeBranch}.`)
+  if (pipe.kind !== 'agent') throw new Error(`${step.name} is ${pipe.kind === 'mechanical' ? 'a mechanical pipe' : 'Sign-off'}; B-aide can't run it yet.`)
+  if (step.appliesTo !== 'node' && step.appliesTo !== 'artifact') throw new Error(`${step.name} applies to a ${step.appliesTo}; B-aide can't run consolidations yet.`)
+  if (unit.includes('@')) throw new Error(`${step.name} runs on ${unit}, a consolidation's artifact; B-aide can't run on those yet.`)
+  if (!tree.nodes.has(unitTop(unit))) throw new Error(`No node ${unitTop(unit)}.`)
+  const worktree = endeavorWorktree(dir, root)
+  if (!worktree) throw new Error(`${root} has no endeavor worktree.`)
+  return {
+    dir,
+    root,
+    pipe,
+    context: { id: pipe.id, name: step.name, unit, nodes: [unitTop(unit)] },
+    settings: { snapshot: pipeline.snapshot, approves: step.approves, nodePipe: step.appliesTo === 'node' },
+    index,
+    worktree,
+    tree,
+    start: pipeline.state?.starts.find((s) => s.pipe === pipeId && s.unit === unit),
+  }
+}
+
+// ---- The first message (planning/conceptual/pipeline.md, The first message is B-aide's) ----
+
+const hashTurns = (turns: DialogueTurn[]) => createHash('sha1').update(JSON.stringify(turns.map((t) => [t.name, t.text, t.findings ?? '']))).digest('hex')
+const turnsText = (turns: DialogueTurn[]) => turns.map((t) => `**${t.name}:** ${t.text}${t.findings ? `\n\n<details><summary>Findings</summary>\n\n${t.findings}\n\n</details>` : ''}`).join('\n\n')
+
+/** The previous pipe's artifact for an artifact pipe: its approval's manifest, commit and the files it changed. */
+async function incomingArtifact(ctx: RunContext): Promise<string | null> {
+  if (ctx.settings.nodePipe || ctx.index === 0) return null
+  const previous = ctx.settings.snapshot.pipes[ctx.index - 1]!
+  const approvals = await approvalsOn(ctx.dir, await stateBranch(ctx.dir, ctx.root), ctx.root)
+  const approval = approvals.find((a) => a.pipe === previous.id && a.unit === ctx.context.unit)
+  if (!approval) return null
+  const body = (await gitMaybe(ctx.dir, ['log', '-1', '--format=%b', approval.commit])) ?? ''
+  const manifest = body.split(/^B-aide-Pipe: /m)[0]!.trim()
+  const changed = (await git(ctx.dir, ['show', '--name-only', '--format=', approval.commit])).trim()
+  return [
+    `${previous.name} approved this unit in commit ${approval.commit.slice(0, 7)} (see \`git show ${approval.commit.slice(0, 7)}\`).`,
+    `Its manifest:\n\n${manifest || '(none)'}`,
+    `Files it changed:\n${changed ? changed.split(/\r?\n/).map((f) => `- ${f}`).join('\n') : '(none)'}`,
+  ].join('\n\n')
+}
+
+/** The job for one run of a pipe on a unit: tools, system text, first message, what's new on a resume, and what its end means. */
+async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
+  const { dir, root, pipe, context } = ctx
+  const key = runKey(pipe.id, context.unit)
+  const name = await yourName(dir)
+  const catalog = await readCatalog(dir)
+  const sessionId = readState(dir).dialogueSessions[`pipe:${key}`]
+  const record = sessionId ? readState(dir).sessions[sessionId] : undefined
+  const turnsNow = readConversation(dir, context.unit, pipe.id)
+  // A hand edit to turns the session already saw: it can't be resumed
+  const editedByHand = Boolean(record?.seenTurns && record.seenHash && hashTurns(turnsNow.slice(0, record.seenTurns)) !== record.seenHash)
+  const top = ctx.tree.nodes.get(unitTop(context.unit))!
+
+  /** Your message is said as the message itself; the conversation shows everything before it. */
+  const split = (turns: DialogueTurn[]) => {
+    const last = turns[turns.length - 1]
+    const yours = trigger.kind !== 'retry' && !(trigger.kind === 'start' && !trigger.message) && last?.who === 'you' ? last : undefined
+    return { earlier: yours ? turns.slice(0, -1) : turns, yours }
+  }
+  const message = (parts: Record<string, string>, yours: DialogueTurn | undefined) => {
+    if (trigger.kind === 'retry') return fill(parts['5d'] ?? '', { name })
+    if (trigger.kind === 'declined') return `${fill(parts['5c'] ?? '', { name })}\n\n${yours?.text ?? ''}`.trim()
+    if (yours) return yours.text
+    return trigger.kind === 'reply' ? fill(parts['5b'] ?? '', { name }) : fill(parts['5a'] ?? '', { name })
+  }
+
+  return {
+    dir,
+    agent: 'pipe',
+    for: key,
+    root,
+    cwd: ctx.worktree,
+    pipe: context,
+    system: [loadPrompt('pipe'), ctx.settings.nodePipe ? loadPrompt('pipe.node') : '', pipe.prompt],
+    rules: agenticRulesFor(pipe.id, catalog),
+    model: pipe.model,
+    effort: pipe.effort,
+    builtInTools: pipe.tools,
+    claudeMd: true,
+    maxTurns: Math.min(pipe.maxTurns.cap, pipe.maxTurns.base + pipe.maxTurns.perNode * context.nodes.length),
+    tools: pipeTools(ctx.settings),
+    forceFresh: editedByHand,
+    fresh: async () => {
+      const parts = templateParts('pipe.first-message')
+      const artifact = await incomingArtifact(ctx)
+      const values = {
+        pipe_name: context.name,
+        name,
+        worktree_path: ctx.worktree,
+        unit_words: ctx.settings.nodePipe ? `the node "${top.title}" (${top.id})` : `${ctx.settings.snapshot.pipes[ctx.index - 1]?.name ?? 'the previous pipe'}'s artifact on "${top.title}" (unit ${context.unit})`,
+        tree: await pipeBreadcrumb(dir, top.id),
+        artifact: artifact ?? '',
+      }
+      const { earlier, yours } = split(readConversation(dir, context.unit, pipe.id))
+      const out = [fill(parts['1'] ?? '', values), fill(parts['2'] ?? '', values)]
+      if (artifact) out.push(fill(parts['3'] ?? '', values))
+      if (earlier.length) out.push(fill(parts['4'] ?? '', { ...values, conversation: turnsText(earlier) }))
+      out.push(message(parts, yours))
+      return out.join('\n\n')
+    },
+    resumed: async () => {
+      const parts = templateParts('pipe.first-message')
+      const turns = readConversation(dir, context.unit, pipe.id)
+      const { earlier, yours } = split(turns.slice(Math.min(record?.seenTurns ?? 0, turns.length)))
+      const header = earlier.length ? fill(parts['6'] ?? '', { conversation: turnsText(earlier) }) : ''
+      return [header, message(parts, yours)].filter(Boolean).join('\n\n')
+    },
+    onEnd: async (end, session) => {
+      const landed = session.turn.offered === 'landed'
+      const turns = landed ? [] : readConversation(dir, context.unit, pipe.id)
+      updateState(dir, (s) => {
+        const r = s.sessions[session.id]
+        if (r) {
+          r.seenTurns = turns.length
+          r.seenHash = hashTurns(turns)
+        }
+      })
+      if (landed) return
+      const concern = session.turn.concern as { self?: boolean; pausedOn?: string } | undefined
+      if (end.outcome === 'success' && !session.turn.replied && !session.turn.offered && !concern) {
+        // It ended without a word: say so in the conversation rather than leave your message unanswered in silence
+        appendTurn(dir, ctx.tree, context.unit, pipe.id, { name: 'B-aide', text: 'The run ended without replying or offering its approval. Write again, or press Retry.' })
+      }
+      updateState(dir, (s) => {
+        const r = s.pipeRuns[key]
+        if (!r) return
+        r.status = 'waiting'
+        r.waitingFor = 'reply'
+        delete r.pausedOn
+        if (session.turn.offered === 'waiting' && r.offer) r.waitingFor = 'accept'
+        else if (concern?.pausedOn) {
+          r.status = 'paused'
+          r.pausedOn = concern.pausedOn
+          delete r.waitingFor
+        }
+      })
+    },
+  }
+}
+
+// ---- What you do ----
+
+const busy = new Set<string>()
+
+/** Starts a run: its record, your message (if any) as the conversation's next turn, then the session. */
+async function launch(ctx: RunContext, trigger: Trigger, how: 'auto' | 'retry' = 'auto', retryMessage?: string) {
+  const key = runKey(ctx.pipe.id, ctx.context.unit)
+  updateState(ctx.dir, (s) => {
+    const r: PipeRunRecord = s.pipeRuns[key] ?? { pipe: ctx.pipe.id, unit: ctx.context.unit, root: ctx.root, nodes: ctx.context.nodes, status: 'running' }
+    r.status = 'running'
+    delete r.waitingFor
+    delete r.pausedOn
+    delete r.offer
+    s.pipeRuns[key] = r
+  })
+  clearRun(ctx.dir, key)
+  emit({ type: 'endeavor', project: ctx.dir, root: ctx.root })
+  await runAgent(await pipeJob(ctx, trigger), how, retryMessage)
+}
+
+/**
+ * Start: a manual pipe on your press (with an optional message, its conversation's first turn),
+ * or an automatic one once its wait is met. Your press also works on a unit the pipe has
+ * already approved, as long as its wait is met and nothing overlaps (reopening a node's Dialogue).
+ */
+export async function startPipe(dir: string, pipeId: string, unit: string, text: string | undefined, by: 'you' | 'auto') {
+  const key = `${dir}|${runKey(pipeId, unit)}`
+  if (busy.has(key)) return
+  busy.add(key)
+  try {
+    const ctx = await runContext(dir, pipeId, unit)
+    const start = ctx.start
+    if (!start) throw new Error(`${ctx.context.name} can't start on ${unit}.`)
+    if (by === 'auto' ? !start.startable : !start.pressable) {
+      if (!start.waitMet) throw new Error(`${ctx.context.name} waits on ${start.waitingOn.join(', ')}.`)
+      if (start.overlap.length) throw new Error(`${ctx.context.name} can't start while a run holds ${start.overlap.join(', ')}.`)
+      throw new Error(`${ctx.context.name} starts ${by === 'you' ? 'automatically' : 'manually'}.`)
+    }
+    const message = text?.trim()
+    if (message) appendTurn(dir, ctx.tree, unit, pipeId, { name: await yourName(dir), text: message })
+    await launch(ctx, { kind: 'start', message: Boolean(message) })
+  } finally {
+    busy.delete(key)
+  }
+}
+
+/** Your reply to a run waiting on you (or paused on its concern): your turn goes in, and the run goes on; mid-run, it waits its turn. */
+export async function replyToRun(dir: string, pipeId: string, unit: string, text: string) {
+  const message = text.trim()
+  if (!message) throw new Error('Write a message first.')
+  const key = runKey(pipeId, unit)
+  if (isRunning(dir, key)) {
+    queueMessage(dir, key, message)
+    emit({ type: 'endeavor', project: dir, root: rootOf(unit) })
+    return
+  }
+  const ctx = await runContext(dir, pipeId, unit)
+  appendTurn(dir, ctx.tree, unit, pipeId, { name: await yourName(dir), text: message })
+  await launch(ctx, { kind: 'reply' })
+}
+
+/** Decline: the offer is withdrawn and your words go to the agent as its next message. */
+export async function declineOffer(dir: string, pipeId: string, unit: string, text: string) {
+  const message = text.trim()
+  if (!message) throw new Error('Say what to change: your words go to the agent.')
+  const record = readState(dir).pipeRuns[runKey(pipeId, unit)]
+  if (record?.status !== 'waiting' || record.waitingFor !== 'accept') throw new Error('Nothing is waiting for your Accept there.')
+  const ctx = await runContext(dir, pipeId, unit)
+  appendTurn(dir, ctx.tree, unit, pipeId, { name: await yourName(dir), text: message })
+  await gitMaybe(dir, ['update-ref', '-d', `refs/b-aide/offers/${pipeId}/${unit}`])
+  await launch(ctx, { kind: 'declined' })
+}
+
+/** Accept: the offered approval lands on the endeavor branch, by compare-and-swap on the tip as it is now. */
+export async function acceptOffer(dir: string, pipeId: string, unit: string) {
+  const key = runKey(pipeId, unit)
+  const record = readState(dir).pipeRuns[key]
+  if (record?.status !== 'waiting' || record.waitingFor !== 'accept' || !record.offer) throw new Error('Nothing is waiting for your Accept there.')
+  const ctx = await runContext(dir, pipeId, unit)
+  const sessionId = readState(dir).dialogueSessions[`pipe:${key}`]
+  const model = (sessionId && readState(dir).sessions[sessionId]?.model) || ctx.pipe.model
+  await landApproval(await approvalDraft(dir, record, record.offer.summary, model, ctx.settings.nodePipe))
+  // The conversation is closed: a later run on this unit starts a new one, and a warm session sees it from the start
+  updateState(dir, (s) => {
+    const r = sessionId ? s.sessions[sessionId] : undefined
+    if (r) {
+      r.seenTurns = 0
+      r.seenHash = hashTurns([])
+    }
+  })
+  emit({ type: 'endeavor', project: dir, root: ctx.root })
+}
+
+/** Retry after a failed run: back through the one path, told to carry on. */
+export async function retryRun(dir: string, pipeId: string, unit: string) {
+  const ctx = await runContext(dir, pipeId, unit)
+  await launch(ctx, { kind: 'retry' }, 'retry', 'Your last run stopped before you finished. Carry on from where you were.')
+}
+
+export const stopPipeRun = (dir: string, pipeId: string, unit: string) => stopRun(dir, runKey(pipeId, unit))
+
+/** Every pipe that starts automatically and whose wait is now met, on every unit of the root. */
+export async function autoStart(dir: string, root: string) {
+  const files = await readRootFiles(dir, root)
+  const { tree } = parseTree(root, files)
+  const pipeline = await rootPipeline(dir, root, tree, files)
+  if (!pipeline.snapshot || !pipeline.state) return
+  for (const start of pipeline.state.starts) {
+    const step = pipeline.snapshot.pipes.find((p) => p.id === start.pipe)
+    if (!start.startable || step?.starts !== 'automatically' || (step.appliesTo !== 'node' && step.appliesTo !== 'artifact')) continue
+    await startPipe(dir, start.pipe, start.unit, undefined, 'auto').catch((error: unknown) => console.error(`Couldn't start ${start.pipe} on ${start.unit}:`, error))
+  }
+}
+
+onLanded(autoStart)
+
+// Messages you sent while a run went: your turns, then its next run
+onQueued('pipe', async (job, messages) => {
+  const pipe = job.pipe!
+  updateState(job.dir, (s) => {
+    const run = s.runs[job.for]
+    if (run) run.queued = []
+  })
+  const ctx = await runContext(job.dir, pipe.id, pipe.unit)
+  const name = await yourName(job.dir)
+  for (const text of messages) appendTurn(job.dir, ctx.tree, pipe.unit, pipe.id, { name, text })
+  const record = readState(job.dir).pipeRuns[job.for]
+  await launch(ctx, record?.waitingFor === 'accept' ? { kind: 'declined' } : { kind: 'reply' })
+})
+
+// ---- A node's card: which run or start a press on it means ----
+
+/** The run on a node the card acts on, and the manual starts your press would make there, from its strip and starts. */
+async function onNode(dir: string, id: string) {
+  const root = rootOf(id)
+  const files = await readRootFiles(dir, root)
+  const { tree } = parseTree(root, files)
+  const pipeline = await rootPipeline(dir, root, tree, files)
+  const segments = pipeline.state?.strips.get(id)?.segments ?? []
+  const order = ['waiting', 'running', 'failed', 'paused'] as const
+  const run = order.map((st) => segments.find((s) => s.state === st && s.unit && !(st === 'waiting' && s.waitingFor === 'start'))).find(Boolean)
+  const starts = (pipeline.state?.starts ?? []).filter((s) => s.at === id && s.pressable)
+  return { run, starts }
+}
+
+/** Whether a pipe run holds this node's card (for the API to route Stop, Retry and messages away from scoping). */
+export async function nodeHasPipeRun(dir: string, id: string) {
+  return Boolean((await onNode(dir, id)).run)
+}
+
+/**
+ * Your message on a node's card: your reply to a run waiting on you or paused, your Decline of an
+ * offer, queued for a run going, or else the Start of the earliest manual pipe your press works for.
+ */
+export async function nodeMessage(dir: string, id: string, text: string) {
+  const { run, starts } = await onNode(dir, id)
+  if (run?.unit) {
+    if (run.state === 'waiting' && run.waitingFor === 'accept') return declineOffer(dir, run.pipe, run.unit, text)
+    return replyToRun(dir, run.pipe, run.unit, text)
+  }
+  const start = starts[0]
+  if (!start) throw new Error('Nothing on this node takes a message now.')
+  if (!text.trim()) throw new Error('Write a message first.')
+  return startPipe(dir, start.pipe, start.unit, text, 'you')
+}
+
+/** Start <pipe> on a node, with no message. */
+export async function nodeStart(dir: string, id: string, pipeId: string) {
+  const start = (await onNode(dir, id)).starts.find((s) => s.pipe === pipeId)
+  if (!start) throw new Error(`${pipeId} can't start here now.`)
+  return startPipe(dir, pipeId, start.unit, undefined, 'you')
+}
+
+export async function nodeAccept(dir: string, id: string) {
+  const { run } = await onNode(dir, id)
+  if (!run?.unit || run.waitingFor !== 'accept') throw new Error('Nothing here is waiting for your Accept.')
+  return acceptOffer(dir, run.pipe, run.unit)
+}
+
+export async function nodeRetry(dir: string, id: string) {
+  const { run } = await onNode(dir, id)
+  if (!run?.unit) throw new Error('Nothing here to retry.')
+  return retryRun(dir, run.pipe, run.unit)
+}
+
+export async function nodeStop(dir: string, id: string) {
+  const { run } = await onNode(dir, id)
+  if (run?.unit) stopPipeRun(dir, run.pipe, run.unit)
+}
+
+/** A new root's first message starts its first pipe, when it has a pipeline. */
+export async function startFirstPipe(dir: string, root: string, message: string) {
+  const { starts } = await onNode(dir, root)
+  const start = starts[0]
+  if (start) await startPipe(dir, start.pipe, start.unit, message, 'you')
+}

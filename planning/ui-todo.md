@@ -27,6 +27,8 @@ Built 2026-11-23, reviewed and revised 2026-11-25. It's in `src/components/notif
 
 Built 2026-12-08 as a stopgap, not for review: chunk 4 of [pipeline-build.md](pipeline-build.md) designs the strip and the pill, and you review that cold. Until then a real node's card shows one small square per pipe (filled, pulsing, ringed, hatched, dashed, red, empty) and its label, in place of the status pill (`src/components/endeavor/pipeline-strip.tsx`). The sidebar shows a dot per root, red when something waits on you, with the pill's words on hover. The card's body has a **Pipeline** disclosure listing each unit a pipe could start on, with its wait and batch. The old pill stays only for sample data (notifications, a new root).
 
+Also a stopgap from chunk 3, not for review: the full card's actions are **Start <pipe>** (one per manual pipe your press would start there; the one asked for is coloured, a reopen on an approved node is muted), **Accept <pipe>** while a run offers its approval, Stop and Retry. The message box replies to a run waiting on you, declines an offer ("Decline Dialogue: say what to change"), or starts the earliest manual pipe with your words as its first message. An offer's summary shows in a box above the conversation, and each run's conversation on the node shows under its pipe's name when there are several. Finalize is gone. Chunk 4 designs these with the strip and the approval view.
+
 ## Pane layout
 
 `src/components/pane-layout/pane-layout.tsx`, which replaces `WorkPane`. `PaneLayout` takes `left` and `right` and a mode:

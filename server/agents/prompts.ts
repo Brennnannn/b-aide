@@ -53,12 +53,12 @@ async function runEmbedded(body: string, cwd: string) {
 }
 
 /**
- * The whole system text for an agent: shared block, fixed text, then the agentic rules attached to
- * its pipe (the project's and yours), read from `complete`'s tip, with their embedded commands run
- * in the worktree.
+ * The whole system text for an agent: its fixed parts (B-aide's shared block, then its own text,
+ * which for a pipe is its base prompt), then the agentic rules attached to its pipe (the
+ * project's and yours), read from `complete`'s tip, with their embedded commands run in the worktree.
  */
-export async function systemText(agent: string, worktree: string, rules: AgenticRule[]) {
-  const parts = [loadPrompt('shared').trim(), loadPrompt(agent).trim()]
+export async function systemText(fixed: string[], worktree: string, rules: AgenticRule[]) {
+  const parts = fixed.map((p) => p.trim()).filter(Boolean)
   for (const rule of rules) parts.push(`<rule name="${rule.name}">\n${(await runEmbedded(rule.body, worktree)).trim()}\n</rule>`)
   return parts.join('\n\n') + '\n'
 }

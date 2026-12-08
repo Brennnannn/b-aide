@@ -21,8 +21,8 @@ export type WorktreeRecord = {
  * One agent session (planning/agents.md, Coming back): enough to decide warm, small or fresh,
  * and to resume it with the same system text.
  */
-/** Which agent a session is. Dialogue and scoping become pipes' runs in chunk 3 and 6 (planning/pipeline-build.md). */
-export type SessionAgent = 'dialogue' | 'scoping' | 'build' | 'review' | 'legislator' | 'plumber'
+/** Which agent a session is: a pipe's run, or one of the agents not yet ported onto pipes (scoping until chunk 6 of planning/pipeline-build.md). */
+export type SessionAgent = 'pipe' | 'scoping' | 'build' | 'review' | 'legislator' | 'plumber'
 
 export type SessionRecord = {
   id: string
@@ -39,7 +39,7 @@ export type SessionRecord = {
   contextTokens: number
   /** How many runs it has had. */
   runs: number
-  /** Dialogue: how many turns of the file it had seen at the end of its last run, and a hash of them, so a hand edit to them forces a fresh session. */
+  /** A pipe's run: how many turns of its conversation it had seen at the end of its last run, and a hash of them, so a hand edit to them forces a fresh session. */
   seenTurns?: number
   seenHash?: string
   /** Set once a session can't be resumed (its context filled, or its earlier turns were edited by hand). */
@@ -88,8 +88,10 @@ export type PlanRecord = {
 
 /**
  * A run of a pipe on a unit, by `runKey(pipe, unit)` (planning/pipeline-build.md, chunk 2): the
- * program state a node's strip adds to its approvals. The generic runner (chunk 3) writes these;
- * until it does, Dialogue and scoping runs are read from `runs` and `plans` instead.
+ * program state a node's strip adds to its approvals, written by the pipe runner
+ * (`server/pipeline/runner.ts`). Its live figures are in `runs` under the same key while a
+ * process goes; there a failed run's `halt` wins over `status`. Scoping's runs are still read
+ * from `plans` until chunk 6.
  */
 export type PipeRunRecord = {
   pipe: string
@@ -101,6 +103,13 @@ export type PipeRunRecord = {
   waitingFor?: 'accept' | 'reply'
   /** Paused: the node its concern waits on. */
   pausedOn?: string
+  /**
+   * Waiting for your Accept: what it offered (planning/pipeline-build.md, Approvals: commits with
+   * trailers). `commit` is the approval as it would land on `base`, the branch's tip when it was
+   * offered, kept under `refs/b-aide/offers/` for the approval view; Accept lands it again on the
+   * tip as it is then.
+   */
+  offer?: { summary: string; commit: string | null; base: string; at: string }
 }
 
 export const runKey = (pipe: string, unit: string) => `${unit}:${pipe}`
@@ -167,5 +176,7 @@ export function markInterruptedRuns(dir: string) {
       run.halt = 'failed'
       run.failure = { reason: 'crash', detail: 'B-aide stopped while it was running', output: '' }
     }
+    // A pipe's run marked running with no process record left: failed too, for your Retry
+    for (const [key, run] of Object.entries(state.pipeRuns)) if (run.status === 'running' && !state.runs[key]) run.status = 'failed'
   })
 }

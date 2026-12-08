@@ -4,7 +4,7 @@ import type { DialogueTurn, LayoutEntry } from '../../shared/api-types'
 import { projectSettings } from '../config'
 import { advance, commitMessage, commitTree, git, gitMaybe, lines, revParse, showFile } from '../git'
 import { readState, updateState } from '../state'
-import { computeLayout, dialogueFileName, fileName, layoutFromFiles, parentOf, parseTree, renderTree, rootOf, type Tree } from './format'
+import { computeLayout, conversationFileName, fileName, layoutFromFiles, parentOf, parseTree, renderTree, rootOf, type Tree } from './format'
 
 /**
  * Where a project's endeavors are and how they're read and written: each root's files under
@@ -150,22 +150,33 @@ export function renderTurn(turn: Pick<DialogueTurn, 'name' | 'text' | 'findings'
   return `**${turn.name}:** ${turn.text.trim()}${findings}`
 }
 
-/** The path of a node's dialogue file in its endeavor worktree. */
-export function dialoguePath(dir: string, id: string) {
-  const root = rootOf(id)
+/** The path of a run's conversation file in the endeavor worktree: `<unit>.<pipe>.dialogue.md` beside the unit's top node. */
+export function conversationPath(dir: string, unit: string, pipe: string) {
+  const root = rootOf(unit)
   const worktree = endeavorWorktree(dir, root)
   if (!worktree) throw new Error(`${root} has no endeavor worktree.`)
-  return { worktree, file: path.join(worktree, rootFolder(root), dialogueFileName(id)), rel: `${rootFolder(root)}/${dialogueFileName(id)}` }
+  const name = conversationFileName(unit, pipe)
+  return { worktree, file: path.join(worktree, rootFolder(root), name), rel: `${rootFolder(root)}/${name}` }
 }
 
-/** Appends a turn to a node's Dialogue, opening the file (with its link up to the node) if needed. */
-export function appendTurn(dir: string, tree: Tree, id: string, turn: Pick<DialogueTurn, 'name' | 'text' | 'findings'>) {
-  const { worktree, file, rel } = dialoguePath(dir, id)
-  const node = tree.nodes.get(id)
-  const existing = existsSync(file) ? readFileSync(file, 'utf8').replace(/\s+$/, '') : `↑ [${node?.title ?? id}](${fileName(id)})`
+/** Appends a turn to a run's conversation, opening the file (with its link up to the unit's top node) if needed. */
+export function appendTurn(dir: string, tree: Tree, unit: string, pipe: string, turn: Pick<DialogueTurn, 'name' | 'text' | 'findings'>) {
+  const { worktree, file, rel } = conversationPath(dir, unit, pipe)
+  const top = unit.split('@')[0]!
+  const node = tree.nodes.get(top)
+  const existing = existsSync(file) ? readFileSync(file, 'utf8').replace(/\s+$/, '') : `↑ [${node?.title ?? top}](${fileName(top)})`
   mkdirSync(path.dirname(file), { recursive: true })
-  writeFileSync(file, `${existing}\n\n${renderTurn(turn)}\n`)
+  writeFileSync(file, `${existing}
+
+${renderTurn(turn)}
+`)
   notePending(dir, worktree, [rel], true)
+}
+
+/** A run's conversation turns from its file on disk; empty when there's none. */
+export function readConversation(dir: string, unit: string, pipe: string): DialogueTurn[] {
+  const { file } = conversationPath(dir, unit, pipe)
+  return existsSync(file) ? (parseDialogue(readFileSync(file, 'utf8')) ?? []) : []
 }
 
 // ---- Commits on the endeavor branch ----

@@ -1,14 +1,13 @@
-import type { EndeavorView, NodeSummary, ProjectEndeavors, PublishRuleRef, RootSummary, RunView } from '../../shared/api-types'
+import type { EndeavorView, NodeSummary, PipeRunView, ProjectEndeavors, PublishRuleRef, RootSummary, RunView } from '../../shared/api-types'
 import { emit } from '../events'
 import { commitMessage, commitTree, gitMaybe, lines, revParse, showFile } from '../git'
-import { rootPipeline } from './states'
+import { conversationOf, rootPipeline } from './states'
 import { planAction, planView, rootNow } from './scope'
 import { planId } from './plan'
-import { readState, updateState, type LiveRun } from '../state'
+import { readState, runKey, updateState, type LiveRun } from '../state'
 import { fork } from '../worktree'
 import { fileName, parentOf, parseTree, renderFile, summaryOf, type EndNode, type Tree } from './format'
 import {
-  appendTurn,
   completeBranch,
   endeavorBranch,
   endeavorWorktree,
@@ -20,7 +19,6 @@ import {
   readRootFiles,
   slugFor,
   writeLayout,
-  yourName,
 } from './store'
 
 /**
@@ -70,10 +68,10 @@ export async function projectEndeavors(dir: string): Promise<ProjectEndeavors> {
   }
 }
 
-function runView(run: LiveRun | undefined): RunView | null {
+function runView(run: LiveRun | undefined, agent?: string): RunView | null {
   if (!run) return null
   return {
-    agent: run.agent,
+    agent: agent ?? run.agent,
     startedAt: run.startedAt,
     stats: { calls: run.calls, contextTokens: run.contextTokens, costUsd: run.costUsd, turns: run.turns, maxTurns: run.maxTurns, ...(run.resumesAt ? { resumesAt: run.resumesAt } : {}) },
     ...(run.halt ? { halt: run.halt } : {}),
@@ -97,8 +95,31 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
     summary: summaryOf(n.explanation),
     strip: pipeline.state?.strips.get(n.id) ?? null,
   }))
+  // The run the card acts on: what its strip shows going, waiting on you, failed or paused, earliest pipe first
+  const name = (pipe: string) => pipeline.snapshot?.pipes.find((p) => p.id === pipe)?.name ?? pipe
+  const segments = pipeline.state?.strips.get(id)?.segments ?? []
+  const order = ['waiting', 'running', 'failed', 'paused'] as const
+  const active = order.map((st) => segments.find((s) => s.state === st && s.unit && !(st === 'waiting' && s.waitingFor === 'start'))).find(Boolean)
+  let pipeRun: PipeRunView | null = null
+  if (active?.unit) {
+    const record = state.pipeRuns[runKey(active.pipe, active.unit)]
+    pipeRun = {
+      pipe: active.pipe,
+      unit: active.unit,
+      status: active.state as PipeRunView['status'],
+      ...(active.state === 'waiting' ? { waitingFor: active.waitingFor === 'accept' ? 'accept' : 'reply' } : {}),
+      ...(active.pausedOn ? { pausedOn: active.pausedOn } : {}),
+      ...(record?.offer && active.waitingFor === 'accept' ? { offer: { summary: record.offer.summary, commit: record.offer.commit } } : {}),
+    }
+  }
   // A scoping run is kept under the plan's ID, and shown on its target's card
-  const run = state.runs[id] ?? state.runs[planId(id)]
+  const run = pipeRun ? state.runs[runKey(pipeRun.pipe, pipeRun.unit)] : (state.runs[id] ?? state.runs[planId(id)])
+  const has = (pipe: string) => Boolean(pipeline.snapshot?.pipes.some((p) => p.id === pipe))
+  const conversations = Object.keys(files)
+    .map((file) => ({ file, found: conversationOf(file, tree, has) }))
+    .filter((c) => c.found && c.found.unit.split('@')[0] === id)
+    .map((c) => ({ pipe: c.found!.pipe, unit: c.found!.unit, turns: parseDialogue(files[c.file]) ?? [] }))
+    .sort((a, b) => (pipeline.snapshot?.pipes.findIndex((p) => p.id === a.pipe) ?? 0) - (pipeline.snapshot?.pipes.findIndex((p) => p.id === b.pipe) ?? 0))
   const ancestors: EndeavorView['ancestors'] = []
   for (let at = parentOf(id); at; at = parentOf(at)) ancestors.unshift({ id: at, title: tree.nodes.get(at)?.title ?? at })
   const worktree = state.worktrees[root]
@@ -116,22 +137,24 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
     starts: (pipeline.state?.starts ?? []).filter((s) => s.nodes.includes(id)),
     ancestors,
     nodes,
-    dialogue: parseDialogue(files[`${id}.dialogue.md`]),
-    run: runView(run),
+    conversations,
+    pipeRun,
+    run: runView(run, pipeRun ? name(pipeRun.pipe) : undefined),
     queued: run?.queued ?? [],
     ...(id === root && node.publish ? { publish: node.publish } : {}),
     worktree: worktree && endeavorWorktree(dir, root) ? { path: worktree.path, port: worktree.port } : null,
-    plan: await planView(dir, id, tree),
-    planAction: await planAction(dir, id, await rootNow(dir, root)),
+    // Today's scoping (until chunk 6) only where the root's pipeline has a `scope` pipe
+    plan: has('scope') ? await planView(dir, id, tree) : null,
+    planAction: has('scope') ? await planAction(dir, id, await rootNow(dir, root)) : null,
   }
 }
 
 /**
  * Sending a draft's first message creates the root (planning/language.md, A new root): its slug
  * from the title, the endeavor branch forked off `complete` with a commit of the root's file
- * (your message as its explanation), the worktree, and your message as the Dialogue's opening
- * turn. It takes the draft's place in the layout. Returns the new root's ID; the caller starts
- * the Dialogue session.
+ * (your message as its explanation), and the worktree. It takes the draft's place in the layout.
+ * Returns the new root's ID; the caller starts its first pipe with your message. (Broken until
+ * chunk 8 of planning/pipeline-build.md: it still asks for a publish rule and names no pipeline.)
  */
 export async function createRoot(dir: string, draft: { id?: string; title: string; publish: string; parent: string | null }, message: string): Promise<string> {
   const title = draft.title.trim()
@@ -151,7 +174,6 @@ export async function createRoot(dir: string, draft: { id?: string; title: strin
   if (!first) throw new Error('Could not write the new endeavor.')
 
   await fork(dir, root, endeavorBranch(root), first, complete, () => emit({ type: 'endeavor', project: dir, root }))
-  appendTurn(dir, tree, root, { name: await yourName(dir), text: message })
 
   const layout = await readLayout(dir)
   await writeLayout(dir, [...layout.filter((e) => e.id !== root), { id: root, parent: draft.parent, kind: 'endeavor' }])
