@@ -27,7 +27,9 @@ reserved for the design's nodes.
 
 Every run ends in one of three ways:
 
-- **`offer_approval`**: you believe the work on this unit is done. B-aide commits it as it
+- **`offer_approval`**: you believe the work on this unit is done. B-aide first runs your
+  pipe's mechanical rules (checks and steps) on the worktree; if any fails, nothing is offered,
+  and the failures are the call's result: fix them and offer again. Then it commits the work as it
   stands, with your summary as its manifest. Depending on your pipe, the user then Accepts
   it, which lands it, or it lands at once. If the user declines, their words come back to
   you as your next message, and you carry on.

@@ -15,8 +15,8 @@ import type { AppliesTo, Approves, Starts } from './pipeline'
 
 // ---- Inputs ----
 
-/** One pipe of the root's snapshot, with its name from its `pipe.md` on `complete`. */
-export type SnapshotPipe = { id: string; name: string; appliesTo: AppliesTo; starts: Starts; approves: Approves }
+/** One pipe of the root's snapshot, with its name (and kind, when its file reads) from its `pipe.md` on `complete`. */
+export type SnapshotPipe = { id: string; name: string; appliesTo: AppliesTo; starts: Starts; approves: Approves; kind?: 'agent' | 'mechanical' | 'sign-off' }
 
 /** The root's pipeline as its endeavor branch holds it: the snapshot it was started with. */
 export type PipelineSnapshot = { id: string; name: string; pipes: SnapshotPipe[] }
@@ -35,15 +35,18 @@ export type Approval = { commit: string; pos: number; pipe: string; unit: string
  * - `running`: going now (a usage-limit pause still counts: code brings it back by itself);
  * - `waiting`: on you, for your Accept of an offered approval, or your reply to its question;
  * - `paused`: on a concern it threw, at `pausedOn`;
- * - `failed`: turn limit or crash; your Retry.
+ * - `failed`: turn limit or crash, or a mechanical pipe's step failed; your Retry;
+ * - `aborted`: you aborted a mechanical procedure; it starts again only on your press, even when
+ *   the pipe starts automatically (pipeline.md, Sign-off and publish: Publish again).
  */
 export type RunState = {
   pipe: string
   unit: string
   /** The tree nodes it covers: its batch. */
   nodes: string[]
-  status: 'running' | 'waiting' | 'paused' | 'failed'
-  waitingFor?: 'accept' | 'reply'
+  status: 'running' | 'waiting' | 'paused' | 'failed' | 'aborted'
+  /** `continue`: paused at a mechanical rule's `confirm` step, for your Continue or Abort. */
+  waitingFor?: 'accept' | 'reply' | 'continue'
   /** Paused: the node its concern is waiting on. */
   pausedOn?: string
 }
@@ -53,8 +56,8 @@ export type RunState = {
 /** The seven segment states (pipeline.md, Where a node is), in the words the code uses. */
 export type SegmentState = 'approved' | 'running' | 'waiting' | 'stale' | 'paused' | 'failed' | 'empty'
 
-/** What a ringed segment waits on you for. A failed segment waits for your Retry. */
-export type WaitingFor = 'start' | 'accept' | 'reply' | 'retry'
+/** What a ringed segment waits on you for. A failed segment waits for your Retry; a `confirm` step for your Continue. */
+export type WaitingFor = 'start' | 'accept' | 'reply' | 'retry' | 'continue'
 
 /**
  * One pipe's segment on a node's strip. `stale` is also set when the segment shows something
@@ -82,7 +85,7 @@ export type WaitingItem = { pipe: string; unit: string; node: string; for: Waiti
 
 /** What a wait asks of you, in the strip's words: "Start Check", "Dialogue: your Accept". */
 export const waitingWords = (pipeName: string, wait: WaitingFor) =>
-  ({ start: `Start ${pipeName}`, accept: `${pipeName}: your Accept`, reply: `${pipeName}: your reply`, retry: `${pipeName}: Retry` })[wait]
+  ({ start: `Start ${pipeName}`, accept: `${pipeName}: your Accept`, reply: `${pipeName}: your reply`, retry: `${pipeName}: Retry`, continue: `${pipeName}: Continue` })[wait]
 
 /** A root's pill: a word or two for the whole tree, and everything waiting on you in it. */
 export type RootPill = { label: string; waiting: WaitingItem[] }
@@ -168,11 +171,13 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
     for (let j = i; j < pipes.length; j++) if (current(node, j)) return true
     return false
   }
-  /** Runs of pipe i or a later one, on any of `on`. */
+  /** Runs of pipe i or a later one, on any of `on`. An aborted run holds nothing. */
   const runningFrom = (i: number, on: string[]) => {
     const set = new Set(on)
-    return runs.filter((r) => (index.get(r.pipe) ?? -1) >= i && r.nodes.some((n) => set.has(n)))
+    return runs.filter((r) => r.status !== 'aborted' && (index.get(r.pipe) ?? -1) >= i && r.nodes.some((n) => set.has(n)))
   }
+  /** You aborted pipe i's procedure on this unit: only your press starts it again. */
+  const aborted = (i: number, unit: string) => runs.some((r) => r.status === 'aborted' && r.pipe === pipes[i]!.id && r.unit === unit)
 
   // ---- Starts: every unit each pipe could be pressed on ----
 
@@ -182,7 +187,8 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
     const batch = covered.filter((n) => !current(n, i))
     const busy = runningFrom(i, covered)
     const overlap = covered.filter((n) => busy.some((r) => r.nodes.includes(n)))
-    const startable = waitingOn.length === 0 && batch.length > 0 && overlap.length === 0
+    const again = aborted(i, unit)
+    const startable = waitingOn.length === 0 && batch.length > 0 && overlap.length === 0 && !again
     return {
       pipe: pipes[i]!.id,
       unit,
@@ -195,7 +201,7 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
       overlap,
       startable,
       waitsOnYou: false,
-      pressable: pipes[i]!.starts === 'manually' && waitingOn.length === 0 && overlap.length === 0,
+      pressable: (pipes[i]!.starts === 'manually' || again) && waitingOn.length === 0 && overlap.length === 0,
     }
   }
 
@@ -227,6 +233,8 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
     }
     s.waitsOnYou = true
   }
+  // An aborted procedure waits on your Start, whatever its pipe's Starts says
+  for (const s of starts) if (s.pressable && aborted(index.get(s.pipe)!, s.unit)) s.waitsOnYou = true
 
   // ---- Strips ----
 
@@ -238,6 +246,7 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
       const stale = Boolean(approval) && !isCurrent
       const run = runs.find((r) => r.pipe === pipe.id && r.nodes.includes(id))
       const withStale = (segment: Segment): Segment => (stale ? { ...segment, stale: true } : segment)
+      if (run?.status === 'aborted') return withStale({ pipe: pipe.id, state: 'waiting', waitingFor: 'start', unit: run.unit })
       if (run) {
         if (run.status === 'waiting') return withStale({ pipe: pipe.id, state: 'waiting', waitingFor: run.waitingFor ?? 'reply', unit: run.unit })
         if (run.status === 'failed') return withStale({ pipe: pipe.id, state: 'failed', waitingFor: 'retry', unit: run.unit })
@@ -283,12 +292,12 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
     if (waiting.length > 1) return `${waiting.length} waiting on you`
     if (waiting.length === 1) {
       const item = waiting[0]!
-      const what = { start: `Start ${name(item.pipe)}`, accept: 'your Accept', reply: 'your reply', retry: `Retry ${name(item.pipe)}` }[item.for]
+      const what = { start: `Start ${name(item.pipe)}`, accept: 'your Accept', reply: 'your reply', retry: `Retry ${name(item.pipe)}`, continue: `Continue ${name(item.pipe)}` }[item.for]
       // Always named by the unit's top node ("Disputes: your reply"), a root-wide pipe too (decided 2026-12-08)
       return `${item.title}: ${what}`
     }
     // Otherwise the earliest pipe with work going: the tree's furthest-behind point
-    const going = runs.filter((r) => index.has(r.pipe) && r.nodes.some((n) => known.has(n))).map((r) => index.get(r.pipe)!)
+    const going = runs.filter((r) => r.status !== 'aborted' && index.has(r.pipe) && r.nodes.some((n) => known.has(n))).map((r) => index.get(r.pipe)!)
     if (going.length) return pipes[Math.min(...going)]!.name
     // Nothing going: done, or the earliest pipe a node hasn't reached
     for (let i = 0; i < pipes.length; i++) if (ids.some((n) => !reached(n, i))) return pipes[i]!.name

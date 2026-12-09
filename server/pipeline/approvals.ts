@@ -31,6 +31,8 @@ export type ApprovalDraft = {
   agent: string
   /** Every node already has a current approval by this pipe: an unchanged artifact then makes no approval commit. */
   alreadyCurrent: boolean
+  /** Your overrides of its mechanical rules, recorded as `B-aide-Override: <rule> (<reason>)` (rules.md, When review fails). */
+  overrides?: { rule: string; reason: string }[]
 }
 
 /** Landed: the approval commit, or `null` when the artifact was unchanged and made none. */
@@ -80,7 +82,7 @@ async function buildOn(draft: ApprovalDraft, worktree: string, tip: string): Pro
     const closed = conversationText !== null ? await commitTree(dir, parent, changes, commitMessage(`Close conversation: ${draft.pipe.name} on ${title}`, { agent: draft.agent })) : null
     return { last: closed, approval: null }
   }
-  const message = commitMessage(draft.subject, { body: draft.summary, trailers: approvalTrailers(draft.pipe.id, draft.unit, draft.nodes), agent: draft.agent })
+  const message = commitMessage(draft.subject, { body: draft.summary, trailers: [...approvalTrailers(draft.pipe.id, draft.unit, draft.nodes), ...(draft.overrides ?? []).map((o) => `B-aide-Override: ${o.rule} (${o.reason.replace(/\s+/g, ' ').trim()})`)], agent: draft.agent })
   const approval = (await commitTree(dir, parent, changes, message)) ?? (await emptyCommit(dir, parent, message))
   return { last: approval, approval }
 }

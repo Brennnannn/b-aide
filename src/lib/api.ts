@@ -44,6 +44,9 @@ export const api = {
   startPipe: (project: string, id: string, pipe: string) => request<{ ok: boolean }>('POST', '/api/endeavor/start', { project, id, pipe }),
   accept: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/accept', { project, id }),
   retry: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/retry', { project, id }),
+  /** A mechanical step: Continue at a confirm, Skip step on a failure, Abort at either. */
+  answerStep: (project: string, id: string, answer: 'continue' | 'skip' | 'abort') => request<{ ok: boolean }>('POST', `/api/endeavor/${answer}`, { project, id }),
+  override: (project: string, id: string, rule: string, text: string) => request<{ ok: boolean }>('POST', '/api/endeavor/override', { project, id, rule, text }),
   stop: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/stop', { project, id }),
   /** Plan build: starts the scoping session for the node's subtree (or revises its earlier plan). */
   planBuild: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/plan-build', { project, id }),

@@ -104,13 +104,20 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
   let pipeRun: PipeRunView | null = null
   if (active?.unit) {
     const record = state.pipeRuns[runKey(active.pipe, active.unit)]
+    const procedure = record?.procedure
+    const escalated = record?.escalated ?? []
     pipeRun = {
       pipe: active.pipe,
       unit: active.unit,
+      // A mechanical pipe's record always holds its procedure; an agent's holds one only from its exit
+      kind: procedure?.at === 'pipe' ? 'mechanical' : 'agent',
       status: active.state as PipeRunView['status'],
-      ...(active.state === 'waiting' ? { waitingFor: active.waitingFor === 'accept' ? 'accept' : 'reply' } : {}),
+      ...(active.state === 'waiting' ? { waitingFor: active.waitingFor === 'accept' || active.waitingFor === 'continue' ? active.waitingFor : 'reply' } : {}),
       ...(active.pausedOn ? { pausedOn: active.pausedOn } : {}),
       ...(record?.offer && active.waitingFor === 'accept' ? { offer: { summary: record.offer.summary, commit: record.offer.commit } } : {}),
+      ...(procedure ? { procedure: { at: procedure.at, rules: procedure.rules, notMatched: procedure.notMatched } } : {}),
+      ...(escalated.length ? { escalated } : {}),
+      ...(record?.problem ? { problem: record.problem } : {}),
     }
   }
   // A scoping run is kept under the plan's ID, and shown on its target's card

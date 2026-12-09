@@ -331,10 +331,18 @@ export type PlanAction = { kind: 'plan-build'; revises: boolean } | { kind: 'bui
 export type PipeRunView = {
   pipe: string
   unit: string
+  /** An agent pipe or a mechanical one: which actions a failed or confirm step offers. */
+  kind: 'agent' | 'mechanical'
   status: 'running' | 'waiting' | 'paused' | 'failed'
-  waitingFor?: 'accept' | 'reply'
+  waitingFor?: 'accept' | 'reply' | 'continue'
   pausedOn?: string
   offer?: { summary: string; commit: string | null }
+  /** Its mechanical rules' steps, going or last gone: at an agent pipe's exit, or a mechanical pipe's run. */
+  procedure?: { at: 'exit' | 'pipe'; rules: { name: string; steps: ProcedureStep[]; overridden?: string }[]; notMatched: string[] }
+  /** Rules that reached escalateAfter and aren't overridden: each can be overridden from the card. */
+  escalated?: string[]
+  /** Why it couldn't start. */
+  problem?: string
 }
 
 /** One file's change: its path, line counts and unified diff (from its first `@@`). */

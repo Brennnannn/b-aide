@@ -3,13 +3,13 @@ import { unitTop, type PipelineSnapshot, type Segment } from '../../shared/node-
 import type { Approves } from '../../shared/pipeline'
 import { emit } from '../events'
 import { gitMaybe, lines, showFile } from '../git'
-import { readState, runKey, updateState } from '../state'
+import { readState } from '../state'
 import { depthOf, parentOf, parseTree, rootOf, summaryOf } from '../endeavors/format'
 import { rootPipeline } from '../endeavors/states'
-import { appendTurn, conversationPath, endeavorBranch, readRootFiles, writeTree } from '../endeavors/store'
+import { appendTurn, conversationPath, endeavorBranch, endeavorWorktree, readRootFiles, writeTree, yourName } from '../endeavors/store'
 import { agentName, ToolError, type LiveSession, type ToolDef } from '../agents/sessions'
 import { checkFields, cleanIds, dependsProblems, fail, headingsToBold, nodeOrError, randomSegment, wordCount } from '../agents/tool-checks'
-import { landApproval, previewApproval, type ApprovalDraft } from './approvals'
+import { failedExit, nodeOfferProblems, passOffer, runExit, type ExitRun } from './exit'
 
 /**
  * B-aide's tools for an agent pipe (planning/pipeline-build.md, Agent tools). Every agent pipe
@@ -60,22 +60,6 @@ export async function pipeBreadcrumb(dir: string, id: string): Promise<string> {
   return out.join('\n\n')
 }
 
-/**
- * The approval a run would make now: its subject (a node pipe's names what the node holds, an
- * Answer or Sections), and whether every node already has a current approval by this pipe.
- */
-export async function approvalDraft(dir: string, run: { pipe: string; unit: string; nodes: string[] }, summary: string, model: string, nodePipe: boolean): Promise<ApprovalDraft> {
-  const root = rootOf(run.unit)
-  const files = await readRootFiles(dir, root)
-  const { tree } = parseTree(root, files)
-  const pipeline = await rootPipeline(dir, root, tree, files)
-  const name = pipeline.snapshot?.pipes.find((p) => p.id === run.pipe)?.name ?? run.pipe
-  const top = tree.nodes.get(unitTop(run.unit))
-  const start = pipeline.state?.starts.find((s) => s.pipe === run.pipe && s.unit === run.unit)
-  const subject = nodePipe ? `${top?.children.length ? 'Sections' : 'Answer'}: ${top?.title ?? run.unit}` : `${name}: ${top?.title ?? run.unit}`
-  return { dir, root, pipe: { id: run.pipe, name }, unit: run.unit, nodes: run.nodes, subject, summary, agent: agentName(model), alreadyCurrent: Boolean(start && start.batch.length === 0) }
-}
-
 const sessionModel = (s: LiveSession) => readState(s.dir).sessions[s.id]?.model ?? ''
 const pipeOf = (s: LiveSession) => {
   if (!s.pipe) throw new ToolError('This session isn’t a pipe’s run.')
@@ -87,6 +71,16 @@ const own = (s: LiveSession) => nodeOrError(s.dir, unitTop(pipeOf(s).unit))
 const closedTurn = (s: LiveSession) => {
   if (s.turn.offered) throw new ToolError('You’ve offered your approval this turn; the user decides now. End your turn.')
   if (s.turn.concern) throw new ToolError('You’ve thrown a concern this turn, which paused this run. End your turn.')
+  if (s.turn.escalated) throw new ToolError('Your rules’ failures went to the user this turn. Write them your turn with reply, then end your turn.')
+}
+
+/** The run as its exit needs it. */
+function exitRun(s: LiveSession): ExitRun {
+  const pipe = pipeOf(s)
+  const root = rootOf(pipe.unit)
+  const worktree = endeavorWorktree(s.dir, root)
+  if (!worktree) throw new ToolError(`${root} has no endeavor worktree.`)
+  return { dir: s.dir, root, worktree, port: readState(s.dir).worktrees[root]?.port, pipe: { id: pipe.id, name: pipe.name }, unit: pipe.unit, nodes: pipe.nodes }
 }
 
 function commonTools(settings: PipeRunSettings): ToolDef[] {
@@ -133,8 +127,8 @@ function commonTools(settings: PipeRunSettings): ToolDef[] {
       name: 'offer_approval',
       description:
         settings.approves === 'you'
-          ? 'Offers your work on this unit for the user’s approval. B-aide commits it as it stands, and the user Accepts it, which lands it, or Declines it with their words, which come back to you as your next message. Call it once you believe the work is done, then end your turn.'
-          : 'Approves your work on this unit: B-aide commits it as it stands and lands it at once, and the pipes after this one take it from there. Call it once the work is done, then end your turn.',
+          ? 'Offers your work on this unit for the user’s approval. B-aide first runs this pipe’s mechanical rules on the worktree: if any fails, nothing is offered and the failures are this call’s result, for you to fix and offer again. Once they pass, B-aide commits the work as it stands, and the user Accepts it, which lands it, or Declines it with their words, which come back to you as your next message. Call it once you believe the work is done, then end your turn.'
+          : 'Approves your work on this unit. B-aide first runs this pipe’s mechanical rules on the worktree: if any fails, nothing lands and the failures are this call’s result, for you to fix and offer again. Once they pass, B-aide commits the work as it stands and lands it at once, and the pipes after this one take it from there. Call it once the work is done, then end your turn.',
       inputSchema: {
         type: 'object',
         properties: { summary: { type: 'string', description: 'What you did, in a few lines, for the user and for the next pipe: the manifest that travels with the commit. Markdown, no headings.' } },
@@ -146,24 +140,22 @@ function commonTools(settings: PipeRunSettings): ToolDef[] {
         closedTurn(s)
         const summary = headingsToBold(String(args.summary))
         if (!summary) throw new ToolError('summary is empty. Say what you did.')
-        if (settings.nodePipe) {
-          const { node } = await own(s)
-          if (node.children.length && node.answer !== null) throw new ToolError(`${node.title} has both Sections and an Answer. Delete its children with delete_child, or clear the Answer: a node holds one or the other.`)
+        if (settings.nodePipe) fail('Nothing was offered; ', await nodeOfferProblems(s.dir, pipe.unit))
+        // The pipe's mechanical rules, read now from complete's tip: their failures are this call's result
+        const run = exitRun(s)
+        const outcome = await runExit(run, summary)
+        if (outcome.kind === 'confirm') {
+          s.turn.offered = 'confirm'
+          return `Your offer waits at a confirm step of ${outcome.rule} for the user: “${outcome.text}”. End your turn. If they Continue and every rule passes, your offer goes through; a failure, or their Abort, comes back to you as your next message.`
         }
-        const draft = await approvalDraft(s.dir, { pipe: pipe.id, unit: pipe.unit, nodes: pipe.nodes }, summary, sessionModel(s), settings.nodePipe)
-        if (settings.approves === 'automatically') {
-          const landed = await landApproval(draft)
-          s.turn.offered = 'landed'
-          return landed.commit ? `Approved: ${draft.subject} landed as ${landed.commit.slice(0, 7)}. End your turn.` : 'Nothing changed since this pipe last approved this unit, so no approval was needed. End your turn.'
+        if (outcome.kind === 'failed') {
+          const failed = await failedExit(run, outcome.failures, await yourName(s.dir))
+          if (failed.escalated) s.turn.escalated = true
+          return failed.text
         }
-        const preview = await previewApproval(draft)
-        updateState(s.dir, (state) => {
-          const record = state.pipeRuns[runKey(pipe.id, pipe.unit)]
-          if (record) record.offer = { summary, commit: preview.commit, base: preview.base, at: new Date().toISOString() }
-        })
-        s.turn.offered = 'waiting'
-        emit({ type: 'endeavor', project: s.dir, root: rootOf(pipe.unit) })
-        return 'Offered. The user will Accept it, or Decline with their words, which come back to you as your next message. End your turn.'
+        const passed = await passOffer(run, summary, agentName(sessionModel(s)), settings.approves, settings.nodePipe)
+        s.turn.offered = passed.landed ? 'landed' : 'waiting'
+        return passed.message
       },
     },
     {

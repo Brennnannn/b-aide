@@ -16,7 +16,7 @@ export function stepTerm(segment: Segment): string {
     case 'running':
       return 'Running'
     case 'waiting':
-      return { start: 'Start', accept: 'Accept', reply: 'Reply', retry: 'Retry' }[segment.waitingFor ?? 'reply']
+      return { start: 'Start', accept: 'Accept', reply: 'Reply', retry: 'Retry', continue: 'Continue' }[segment.waitingFor ?? 'reply']
     case 'failed':
       return 'Retry'
     case 'paused':

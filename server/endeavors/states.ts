@@ -61,8 +61,9 @@ export async function readSnapshot(dir: string, root: string, pipelineId: string
   const pipes = await Promise.all(
     parsed.value.pipes.map(async (step) => {
       const file = await showFile(dir, complete, `${PIPES_DIR}/${step.pipe}/pipe.md`)
-      const name = (file !== null ? parsePipe(step.pipe, file).value?.name : undefined) ?? (step.pipe === SIGN_OFF ? 'Sign-off' : step.pipe)
-      return { id: step.pipe, name, appliesTo: step.appliesTo, starts: step.starts, approves: step.approves }
+      const pipe = file !== null ? parsePipe(step.pipe, file).value : null
+      const name = pipe?.name ?? (step.pipe === SIGN_OFF ? 'Sign-off' : step.pipe)
+      return { id: step.pipe, name, appliesTo: step.appliesTo, starts: step.starts, approves: step.approves, ...(pipe ? { kind: pipe.kind } : {}) }
     }),
   )
   return { snapshot: { id: parsed.value.id, name: parsed.value.name, pipes } }

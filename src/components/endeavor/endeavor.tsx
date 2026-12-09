@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeftToLine, CheckCheck, ChevronRight, ListChecks, ListStart, MessageSquare, Play, RotateCcw, X } from 'lucide-react'
+import { ArrowLeftToLine, CheckCheck, ChevronRight, Hand, ListChecks, ListStart, MessageSquare, Play, RotateCcw, X } from 'lucide-react'
 import { Card } from '@ui'
 import type { NodeStrip, RunStats, WaitingFor } from '../../../shared/api-types'
 import { Actions, type ActionItem } from '../actions'
@@ -83,7 +83,7 @@ type EndeavorProps = {
 }
 
 /** A notification's icon, by what it waits on you for. */
-const WAIT_ICONS: Record<WaitingFor, typeof Circle> = { start: Play, accept: CheckCheck, reply: MessageSquare, retry: RotateCcw }
+const WAIT_ICONS: Record<WaitingFor, typeof Circle> = { start: Play, accept: CheckCheck, reply: MessageSquare, retry: RotateCcw, continue: Hand }
 
 /** The hero animation's name for an endeavor: a CSS ident, so the ID's dots become dashes. */
 function heroStyle(heroId?: string): CSSProperties {

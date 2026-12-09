@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { DialogueTurn } from '../../shared/api-types'
 import { unitTop, type PipeStart } from '../../shared/node-state'
-import { agenticRulesFor, type AgentPipe } from '../../shared/pipeline'
+import { agenticRulesFor, type AgentPipe, type MechanicalPipe } from '../../shared/pipeline'
 import { emit } from '../events'
 import { git, gitMaybe } from '../git'
 import { readState, runKey, updateState, type PipeRunRecord } from '../state'
@@ -9,10 +9,12 @@ import { parseTree, rootOf, type Tree } from '../endeavors/format'
 import { approvalsOn, rootPipeline, stateBranch } from '../endeavors/states'
 import { appendTurn, endeavorWorktree, readConversation, readRootFiles, yourName } from '../endeavors/store'
 import { fill, loadPrompt, templateParts } from '../agents/prompts'
-import { clearRun, isRunning, onQueued, queueMessage, runAgent, stopRun, type AgentJob, type PipeContext } from '../agents/sessions'
-import { landApproval, onLanded } from './approvals'
+import { agentName, clearRun, isRunning, onQueued, queueMessage, runAgent, stopRun, type AgentJob, type PipeContext } from '../agents/sessions'
+import { landApproval, onLanded, previewApproval } from './approvals'
 import { readCatalog } from './catalog'
-import { approvalDraft, pipeBreadcrumb, pipeTools } from './tools'
+import { approvalDraft, failedExit, passOffer, stepContext, unitBase, type ExitRun } from './exit'
+import { advance, markAbortedAtConfirm, markContinue, markRetry, markSkip, mechanicalRulesFor, planProcedure, stepsGoing, stopStep } from './mechanical'
+import { pipeBreadcrumb, pipeTools } from './tools'
 
 /**
  * The agent-pipe runner (planning/pipeline-build.md, chunk 3): any agent pipe of a root's
@@ -24,16 +26,20 @@ import { approvalDraft, pipeBreadcrumb, pipeTools } from './tools'
  * message), Accept or Decline what it offers, reply, Stop and Retry; a pipe that starts
  * automatically starts once its wait is met, after every landing.
  *
- * Runs here: agent pipes that apply to a node, and artifact pipes on a node's artifact. Sub-tree
- * and root pipes come with chunk 6, mechanical pipes with chunk 5, Sign-off with chunk 8.
+ * A mechanical pipe (chunk 5) has no agent: its run is its attached mechanical rules' steps, in
+ * name order; a `confirm` step waits for your Continue or Abort, and a failed step for your Retry
+ * step, Skip step or Abort. An agent pipe's offer runs its mechanical rules first (`exit.ts`).
+ *
+ * Runs here: pipes that apply to a node, and artifact pipes on a node's artifact. Sub-tree and
+ * root pipes come with chunk 6, Sign-off with chunk 8.
  */
 
-type Trigger = { kind: 'start'; message: boolean } | { kind: 'reply' } | { kind: 'declined' } | { kind: 'retry' }
+type Trigger = { kind: 'start'; message: boolean } | { kind: 'reply' } | { kind: 'declined' } | { kind: 'retry' } | { kind: 'exit-failed'; text: string }
 
 /** A pipe's run as code needs it: the pipe's file, its place in the snapshot, the unit, and where it works. */
-type RunContext = { dir: string; root: string; pipe: AgentPipe; context: PipeContext; settings: Parameters<typeof pipeTools>[0]; index: number; worktree: string; tree: Tree; start: PipeStart | undefined }
+type RunContext = { dir: string; root: string; pipe: AgentPipe | MechanicalPipe; context: PipeContext; settings: Parameters<typeof pipeTools>[0]; index: number; worktree: string; tree: Tree; start: PipeStart | undefined }
 
-async function runContext(dir: string, pipeId: string, unit: string): Promise<RunContext> {
+async function runContext(dir: string, pipeId: string, unit: string, starting = false): Promise<RunContext> {
   const root = rootOf(unit)
   const files = await readRootFiles(dir, root)
   const { tree } = parseTree(root, files)
@@ -45,7 +51,10 @@ async function runContext(dir: string, pipeId: string, unit: string): Promise<Ru
   const catalog = await readCatalog(dir)
   const pipe = catalog.pipes.find((p) => p.id === pipeId)
   if (!pipe) throw new Error(`There's no b-aide/pipes/${pipeId}/pipe.md on ${catalog.completeBranch}.`)
-  if (pipe.kind !== 'agent') throw new Error(`${step.name} is ${pipe.kind === 'mechanical' ? 'a mechanical pipe' : 'Sign-off'}; B-aide can't run it yet.`)
+  // A pipe whose file has errors (an unknown kind, a bad field) doesn't start (decided 2026-12-09); a run already going can still be answered
+  const errors = catalog.problems.filter((p) => p.level === 'error' && p.place.kind === 'pipe' && p.place.id === pipeId)
+  if (errors.length && starting) throw new Error(`b-aide/pipes/${pipeId}/pipe.md has ${errors.length === 1 ? 'an error' : `${errors.length} errors`}, so ${step.name} can't run: ${errors.map((e) => e.message).join(' ')}`)
+  if (pipe.kind === 'sign-off') throw new Error(`${step.name} is Sign-off; B-aide can't run it yet.`)
   if (step.appliesTo !== 'node' && step.appliesTo !== 'artifact') throw new Error(`${step.name} applies to a ${step.appliesTo}; B-aide can't run consolidations yet.`)
   if (unit.includes('@')) throw new Error(`${step.name} runs on ${unit}, a consolidation's artifact; B-aide can't run on those yet.`)
   if (!tree.nodes.has(unitTop(unit))) throw new Error(`No node ${unitTop(unit)}.`)
@@ -88,7 +97,9 @@ async function incomingArtifact(ctx: RunContext): Promise<string | null> {
 
 /** The job for one run of a pipe on a unit: tools, system text, first message, what's new on a resume, and what its end means. */
 async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
-  const { dir, root, pipe, context } = ctx
+  const { dir, root, context } = ctx
+  const pipe = ctx.pipe
+  if (pipe.kind !== 'agent') throw new Error(`${context.name} is a mechanical pipe: it has no agent.`)
   const key = runKey(pipe.id, context.unit)
   const name = await yourName(dir)
   const catalog = await readCatalog(dir)
@@ -102,11 +113,12 @@ async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
   /** Your message is said as the message itself; the conversation shows everything before it. */
   const split = (turns: DialogueTurn[]) => {
     const last = turns[turns.length - 1]
-    const yours = trigger.kind !== 'retry' && !(trigger.kind === 'start' && !trigger.message) && last?.who === 'you' ? last : undefined
+    const yours = trigger.kind !== 'retry' && trigger.kind !== 'exit-failed' && !(trigger.kind === 'start' && !trigger.message) && last?.who === 'you' ? last : undefined
     return { earlier: yours ? turns.slice(0, -1) : turns, yours }
   }
   const message = (parts: Record<string, string>, yours: DialogueTurn | undefined) => {
     if (trigger.kind === 'retry') return fill(parts['5d'] ?? '', { name })
+    if (trigger.kind === 'exit-failed') return trigger.text
     if (trigger.kind === 'declined') return `${fill(parts['5c'] ?? '', { name })}\n\n${yours?.text ?? ''}`.trim()
     if (yours) return yours.text
     return trigger.kind === 'reply' ? fill(parts['5b'] ?? '', { name }) : fill(parts['5a'] ?? '', { name })
@@ -176,6 +188,7 @@ async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
         r.waitingFor = 'reply'
         delete r.pausedOn
         if (session.turn.offered === 'waiting' && r.offer) r.waitingFor = 'accept'
+        else if (session.turn.offered === 'confirm') r.waitingFor = 'continue'
         else if (concern?.pausedOn) {
           r.status = 'paused'
           r.pausedOn = concern.pausedOn
@@ -193,6 +206,7 @@ const busy = new Set<string>()
 /** Starts a run: its record, your message (if any) as the conversation's next turn, then the session. */
 async function launch(ctx: RunContext, trigger: Trigger, how: 'auto' | 'retry' = 'auto', retryMessage?: string) {
   const key = runKey(ctx.pipe.id, ctx.context.unit)
+  await noteBase(ctx)
   updateState(ctx.dir, (s) => {
     const r: PipeRunRecord = s.pipeRuns[key] ?? { pipe: ctx.pipe.id, unit: ctx.context.unit, root: ctx.root, nodes: ctx.context.nodes, status: 'running' }
     r.status = 'running'
@@ -206,6 +220,29 @@ async function launch(ctx: RunContext, trigger: Trigger, how: 'auto' | 'retry' =
   await runAgent(await pipeJob(ctx, trigger), how, retryMessage)
 }
 
+/** The record of a run that's beginning, with its `B_AIDE_BASE` kept for the run's life. */
+async function noteBase(ctx: RunContext) {
+  const key = runKey(ctx.pipe.id, ctx.context.unit)
+  if (readState(ctx.dir).pipeRuns[key]?.base) return
+  const previous = !ctx.settings.nodePipe && ctx.index > 0 ? ctx.settings.snapshot.pipes[ctx.index - 1]!.id : null
+  const base = await unitBase(ctx.dir, ctx.root, previous, ctx.context.unit)
+  updateState(ctx.dir, (s) => {
+    const r = s.pipeRuns[key]
+    if (r) r.base = base
+    else s.pipeRuns[key] = { pipe: ctx.pipe.id, unit: ctx.context.unit, root: ctx.root, nodes: ctx.context.nodes, status: 'running', base }
+  })
+}
+
+const exitRunOf = (ctx: RunContext): ExitRun => ({
+  dir: ctx.dir,
+  root: ctx.root,
+  worktree: ctx.worktree,
+  port: readState(ctx.dir).worktrees[ctx.root]?.port,
+  pipe: { id: ctx.pipe.id, name: ctx.context.name },
+  unit: ctx.context.unit,
+  nodes: ctx.context.nodes,
+})
+
 /**
  * Start: a manual pipe on your press (with an optional message, its conversation's first turn),
  * or an automatic one once its wait is met. Your press also works on a unit the pipe has
@@ -216,7 +253,7 @@ export async function startPipe(dir: string, pipeId: string, unit: string, text:
   if (busy.has(key)) return
   busy.add(key)
   try {
-    const ctx = await runContext(dir, pipeId, unit)
+    const ctx = await runContext(dir, pipeId, unit, true)
     const start = ctx.start
     if (!start) throw new Error(`${ctx.context.name} can't start on ${unit}.`)
     if (by === 'auto' ? !start.startable : !start.pressable) {
@@ -225,6 +262,11 @@ export async function startPipe(dir: string, pipeId: string, unit: string, text:
       throw new Error(`${ctx.context.name} starts ${by === 'you' ? 'automatically' : 'manually'}.`)
     }
     const message = text?.trim()
+    if (ctx.pipe.kind === 'mechanical') {
+      if (message) throw new Error(`${ctx.context.name} is a mechanical pipe: it takes no message.`)
+      await startMechanical(ctx)
+      return
+    }
     if (message) appendTurn(dir, ctx.tree, unit, pipeId, { name: await yourName(dir), text: message })
     await launch(ctx, { kind: 'start', message: Boolean(message) })
   } finally {
@@ -266,8 +308,8 @@ export async function acceptOffer(dir: string, pipeId: string, unit: string) {
   if (record?.status !== 'waiting' || record.waitingFor !== 'accept' || !record.offer) throw new Error('Nothing is waiting for your Accept there.')
   const ctx = await runContext(dir, pipeId, unit)
   const sessionId = readState(dir).dialogueSessions[`pipe:${key}`]
-  const model = (sessionId && readState(dir).sessions[sessionId]?.model) || ctx.pipe.model
-  await landApproval(await approvalDraft(dir, record, record.offer.summary, model, ctx.settings.nodePipe))
+  const model = (sessionId && readState(dir).sessions[sessionId]?.model) || (ctx.pipe.kind === 'agent' ? ctx.pipe.model : '')
+  await landApproval(await approvalDraft(dir, record, record.offer.summary, model ? agentName(model) : '', ctx.settings.nodePipe))
   // The conversation is closed: a later run on this unit starts a new one, and a warm session sees it from the start
   updateState(dir, (s) => {
     const r = sessionId ? s.sessions[sessionId] : undefined
@@ -279,13 +321,182 @@ export async function acceptOffer(dir: string, pipeId: string, unit: string) {
   emit({ type: 'endeavor', project: dir, root: ctx.root })
 }
 
-/** Retry after a failed run: back through the one path, told to carry on. */
+/**
+ * Retry: a run that couldn't start starts again; a mechanical pipe's failed step runs again
+ * (Retry step); an agent's failed run comes back through the one path, told to carry on.
+ */
 export async function retryRun(dir: string, pipeId: string, unit: string) {
+  const key = runKey(pipeId, unit)
+  const record = readState(dir).pipeRuns[key]
+  if (record?.problem) {
+    updateState(dir, (s) => void delete s.pipeRuns[key])
+    try {
+      const ctx = await runContext(dir, pipeId, unit)
+      await startPipe(dir, pipeId, unit, undefined, ctx.settings.snapshot.pipes[ctx.index]!.starts === 'automatically' ? 'auto' : 'you')
+    } catch (error) {
+      couldntStart(dir, pipeId, unit, error)
+      throw error
+    }
+    return
+  }
   const ctx = await runContext(dir, pipeId, unit)
+  if (record?.procedure?.at === 'pipe') return answerStep(ctx, 'retry')
   await launch(ctx, { kind: 'retry' }, 'retry', 'Your last run stopped before you finished. Carry on from where you were.')
 }
 
-export const stopPipeRun = (dir: string, pipeId: string, unit: string) => stopRun(dir, runKey(pipeId, unit))
+/** A run that couldn't start, recorded as failed with why, so its card says so and Retry can try again. */
+function couldntStart(dir: string, pipeId: string, unit: string, error: unknown) {
+  const problem = error instanceof Error ? error.message : String(error)
+  updateState(dir, (s) => {
+    s.pipeRuns[runKey(pipeId, unit)] = { pipe: pipeId, unit, root: rootOf(unit), nodes: [unitTop(unit)], status: 'failed', problem }
+  })
+  emit({ type: 'endeavor', project: dir, root: rootOf(unit) })
+}
+
+/** Stop: the running step of its mechanical rules fails with its output so far; otherwise the agent stops. */
+export function stopPipeRun(dir: string, pipeId: string, unit: string) {
+  const key = runKey(pipeId, unit)
+  if (!stopStep(dir, key)) stopRun(dir, key)
+}
+
+// ---- Mechanical rules: a mechanical pipe's run, and an agent pipe's exit after a confirm ----
+
+/** A mechanical pipe's run: its rules planned on the record, then its steps, in the background. */
+async function startMechanical(ctx: RunContext) {
+  const key = runKey(ctx.pipe.id, ctx.context.unit)
+  updateState(ctx.dir, (s) => void delete s.pipeRuns[key])
+  await noteBase(ctx)
+  const record = readState(ctx.dir).pipeRuns[key]!
+  const catalog = await readCatalog(ctx.dir)
+  const procedure = await planProcedure({ worktree: ctx.worktree, base: record.base!, rules: mechanicalRulesFor(ctx.pipe.id, catalog), at: 'pipe' })
+  updateState(ctx.dir, (s) => {
+    const r = s.pipeRuns[key]
+    if (r) Object.assign(r, { status: 'running', procedure })
+  })
+  emit({ type: 'endeavor', project: ctx.dir, root: ctx.root })
+  void proceed(ctx)
+}
+
+const setRun = (ctx: RunContext, change: (r: PipeRunRecord) => void) => {
+  updateState(ctx.dir, (s) => {
+    const r = s.pipeRuns[runKey(ctx.pipe.id, ctx.context.unit)]
+    if (r) change(r)
+  })
+  emit({ type: 'endeavor', project: ctx.dir, root: ctx.root })
+}
+
+/** What a mechanical pipe's approval says it did. */
+function mechanicalSummary(procedure: NonNullable<PipeRunRecord['procedure']>) {
+  const ran = procedure.rules.map((r) => `\`${r.name}\``)
+  const skipped = procedure.rules.flatMap((r) => r.steps.filter((st) => st.status === 'skipped').map((st) => `\`${st.text}\` (${r.name})`))
+  return [
+    ran.length ? `Ran ${ran.join(', ')}: every step passed${skipped.length ? `, except ${skipped.join(', ')}, which you skipped` : ''}.` : 'No mechanical rule is attached, so there was nothing to run.',
+    procedure.notMatched.length ? `Not run, since the change touches none of their paths: ${procedure.notMatched.map((n) => `\`${n}\``).join(', ')}.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+/**
+ * Takes a run's mechanical steps forward and acts on where they stop. On a mechanical pipe: all
+ * passed lands its approval (or offers it for your Accept); a `confirm` waits for your Continue;
+ * a failed step waits for you. At an agent pipe's exit: all passed puts the agent's offer
+ * through; a failure goes back to the agent, counted toward escalation.
+ */
+async function proceed(ctx: RunContext) {
+  const run = exitRunOf(ctx)
+  try {
+    const outcome = await advance(stepContext(run))
+    const record = readState(ctx.dir).pipeRuns[runKey(ctx.pipe.id, ctx.context.unit)]
+    const procedure = record?.procedure
+    if (!record || !procedure) return
+    if (outcome.kind === 'confirm') return setRun(ctx, (r) => Object.assign(r, { status: 'waiting', waitingFor: 'continue' }))
+    const approves = ctx.settings.approves
+    if (procedure.at === 'pipe') {
+      if (outcome.kind === 'failed') return setRun(ctx, (r) => Object.assign(r, { status: 'failed', waitingFor: undefined }))
+      const summary = mechanicalSummary(procedure)
+      const draft = await approvalDraft(ctx.dir, record, summary, '', ctx.settings.nodePipe)
+      if (approves === 'automatically') {
+        await landApproval(draft)
+        return
+      }
+      const preview = await previewApproval(draft)
+      return setRun(ctx, (r) => Object.assign(r, { status: 'waiting', waitingFor: 'accept', offer: { summary, commit: preview.commit, base: preview.base, at: new Date().toISOString() } }))
+    }
+    // An agent pipe's exit, gone on after your Continue or Abort
+    if (outcome.kind === 'passed') {
+      const sessionId = readState(ctx.dir).dialogueSessions[`pipe:${runKey(ctx.pipe.id, ctx.context.unit)}`]
+      const model = (sessionId && readState(ctx.dir).sessions[sessionId]?.model) || (ctx.pipe.kind === 'agent' ? ctx.pipe.model : '')
+      await passOffer(run, procedure.summary ?? '', model ? agentName(model) : '', approves, ctx.settings.nodePipe)
+      return
+    }
+    const failed = await failedExit(run, outcome.failures, await yourName(ctx.dir))
+    await launch(ctx, { kind: 'exit-failed', text: failed.text })
+  } catch (error) {
+    console.error(`${ctx.context.name} on ${ctx.context.unit}:`, error)
+    setRun(ctx, (r) => Object.assign(r, { status: 'failed', waitingFor: undefined, problem: error instanceof Error ? error.message : String(error) }))
+  }
+}
+
+/** Your answer to a mechanical step: Continue at a confirm, Retry step or Skip step on a failure, or Abort at either. */
+async function answerStep(ctx: RunContext, answer: 'continue' | 'retry' | 'skip' | 'abort') {
+  const key = runKey(ctx.pipe.id, ctx.context.unit)
+  const record = readState(ctx.dir).pipeRuns[key]
+  const procedure = record?.procedure
+  if (!record || !procedure) throw new Error(`${ctx.context.name} has no steps going on ${ctx.context.unit}.`)
+  if (stepsGoing(ctx.dir, key)) throw new Error('Its steps are running; Stop the running step first.')
+  const atConfirm = record.status === 'waiting' && record.waitingFor === 'continue'
+  const atFailure = record.status === 'failed' && procedure.at === 'pipe'
+  if ((answer === 'continue' && !atConfirm) || ((answer === 'retry' || answer === 'skip') && !atFailure) || (answer === 'abort' && !atConfirm && !atFailure)) {
+    throw new Error(`Nothing on ${ctx.context.name} is waiting for that.`)
+  }
+  if (answer === 'abort' && procedure.at === 'pipe') {
+    // Aborted: it stays as it is, and only your Start runs it again
+    return setRun(ctx, (r) => Object.assign(r, { status: 'aborted', waitingFor: undefined }))
+  }
+  const name = await yourName(ctx.dir)
+  updateState(ctx.dir, (s) => {
+    const r = s.pipeRuns[key]
+    if (!r?.procedure) return
+    if (answer === 'continue') markContinue(r.procedure)
+    else if (answer === 'retry') markRetry(r.procedure)
+    else if (answer === 'skip') markSkip(r.procedure)
+    else markAbortedAtConfirm(r.procedure, name)
+    r.status = 'running'
+    delete r.waitingFor
+  })
+  emit({ type: 'endeavor', project: ctx.dir, root: ctx.root })
+  void proceed(ctx)
+}
+
+export async function answerPipeStep(dir: string, pipeId: string, unit: string, answer: 'continue' | 'retry' | 'skip' | 'abort') {
+  return answerStep(await runContext(dir, pipeId, unit), answer)
+}
+
+/**
+ * Override (planning/rules.md, When review fails): a rule that escalated counts as passed on this
+ * unit until the approval lands, which records it as a `B-aide-Override:` trailer. Your reason
+ * goes into the conversation, and the agent carries on.
+ */
+export async function overrideRule(dir: string, pipeId: string, unit: string, rule: string, reason: string) {
+  const why = reason.trim()
+  if (!why) throw new Error('Say why you override it: the reason is kept on the approval.')
+  const key = runKey(pipeId, unit)
+  const record = readState(dir).pipeRuns[key]
+  if (!record?.escalated?.includes(rule)) throw new Error(`${rule} hasn't escalated here.`)
+  if (isRunning(dir, key) || record.status === 'running') throw new Error('Wait for the run to finish its turn.')
+  const ctx = await runContext(dir, pipeId, unit)
+  updateState(dir, (s) => {
+    const r = s.pipeRuns[key]
+    if (!r) return
+    r.overrides = [...(r.overrides ?? []).filter((o) => o.rule !== rule), { rule, reason: why }]
+    r.escalated = (r.escalated ?? []).filter((n) => n !== rule)
+  })
+  const name = await yourName(dir)
+  appendTurn(dir, ctx.tree, unit, pipeId, { name: 'B-aide', text: `${name} overrode \`${rule}\` on this unit: it counts as passed until ${ctx.context.name}’s approval lands, and the approval records the override.` })
+  appendTurn(dir, ctx.tree, unit, pipeId, { name, text: why })
+  await launch(ctx, { kind: 'reply' })
+}
 
 /** Every pipe that starts automatically and whose wait is now met, on every unit of the root. */
 export async function autoStart(dir: string, root: string) {
@@ -296,7 +507,10 @@ export async function autoStart(dir: string, root: string) {
   for (const start of pipeline.state.starts) {
     const step = pipeline.snapshot.pipes.find((p) => p.id === start.pipe)
     if (!start.startable || step?.starts !== 'automatically' || (step.appliesTo !== 'node' && step.appliesTo !== 'artifact')) continue
-    await startPipe(dir, start.pipe, start.unit, undefined, 'auto').catch((error: unknown) => console.error(`Couldn't start ${start.pipe} on ${start.unit}:`, error))
+    await startPipe(dir, start.pipe, start.unit, undefined, 'auto').catch((error: unknown) => {
+      console.error(`Couldn't start ${start.pipe} on ${start.unit}:`, error)
+      couldntStart(dir, start.pipe, start.unit, error)
+    })
   }
 }
 
@@ -328,7 +542,7 @@ async function onNode(dir: string, id: string) {
   const order = ['waiting', 'running', 'failed', 'paused'] as const
   const run = order.map((st) => segments.find((s) => s.state === st && s.unit && !(st === 'waiting' && s.waitingFor === 'start'))).find(Boolean)
   const starts = (pipeline.state?.starts ?? []).filter((s) => s.at === id && s.pressable)
-  return { run, starts }
+  return { run, starts, snapshot: pipeline.snapshot }
 }
 
 /** Whether a pipe run holds this node's card (for the API to route Stop, Retry and messages away from scoping). */
@@ -341,12 +555,16 @@ export async function nodeHasPipeRun(dir: string, id: string) {
  * offer, queued for a run going, or else the Start of the earliest manual pipe your press works for.
  */
 export async function nodeMessage(dir: string, id: string, text: string) {
-  const { run, starts } = await onNode(dir, id)
+  const { run, starts, snapshot } = await onNode(dir, id)
   if (run?.unit) {
+    const record = readState(dir).pipeRuns[runKey(run.pipe, run.unit)]
+    if (record?.procedure?.at === 'pipe' || record?.problem) throw new Error('A mechanical pipe takes no messages: answer it with its buttons.')
+    if (run.state === 'waiting' && run.waitingFor === 'continue') throw new Error('Continue or Abort its confirm step first.')
     if (run.state === 'waiting' && run.waitingFor === 'accept') return declineOffer(dir, run.pipe, run.unit, text)
     return replyToRun(dir, run.pipe, run.unit, text)
   }
-  const start = starts[0]
+  // A mechanical pipe takes no message: your words start the earliest agent pipe your press works for
+  const start = starts.find((s) => snapshot?.pipes.find((p) => p.id === s.pipe)?.kind !== 'mechanical')
   if (!start) throw new Error('Nothing on this node takes a message now.')
   if (!text.trim()) throw new Error('Write a message first.')
   return startPipe(dir, start.pipe, start.unit, text, 'you')
@@ -369,6 +587,19 @@ export async function nodeRetry(dir: string, id: string) {
   const { run } = await onNode(dir, id)
   if (!run?.unit) throw new Error('Nothing here to retry.')
   return retryRun(dir, run.pipe, run.unit)
+}
+
+/** Continue, Skip step or Abort on a node's mechanical step (Retry step is `nodeRetry`). */
+export async function nodeStep(dir: string, id: string, answer: 'continue' | 'skip' | 'abort') {
+  const { run } = await onNode(dir, id)
+  if (!run?.unit) throw new Error('Nothing here is waiting for that.')
+  return answerPipeStep(dir, run.pipe, run.unit, answer)
+}
+
+export async function nodeOverride(dir: string, id: string, rule: string, reason: string) {
+  const { run } = await onNode(dir, id)
+  if (!run?.unit) throw new Error('Nothing here to override.')
+  return overrideRule(dir, run.pipe, run.unit, rule, reason)
 }
 
 export async function nodeStop(dir: string, id: string) {

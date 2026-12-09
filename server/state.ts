@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import type { ProcedureStep } from '../shared/api-types'
 import { configDir, projectKey, writeJsonAtomic } from './config'
 
 /**
@@ -99,10 +100,25 @@ export type PipeRunRecord = {
   root: string
   /** The tree nodes it covers: its batch. */
   nodes: string[]
-  status: 'running' | 'waiting' | 'paused' | 'failed'
-  waitingFor?: 'accept' | 'reply'
+  status: 'running' | 'waiting' | 'paused' | 'failed' | 'aborted'
+  waitingFor?: 'accept' | 'reply' | 'continue'
   /** Paused: the node its concern waits on. */
   pausedOn?: string
+  /** The branch's tip when the run began: `B_AIDE_BASE` for its mechanical rules, unless its unit is an artifact. */
+  base?: string
+  /**
+   * The mechanical rules going, or last gone, at this run: an agent pipe's exit (with the summary
+   * its offer carries) or a mechanical pipe's whole run (planning/pipeline-build.md, chunk 5).
+   */
+  procedure?: RunProcedure
+  /** Failures handed back to the agent, per rule, until this pipe's approval of the unit lands (escalation's count). */
+  failures?: Record<string, number>
+  /** Rules whose count reached `escalateAfter`: the run asked you. */
+  escalated?: string[]
+  /** Your overrides: each rule counts as passed until the approval lands, which records them as trailers. */
+  overrides?: { rule: string; reason: string }[]
+  /** Why it couldn't start (its pipe.md has errors, say); failed with this, and Retry starts it again. */
+  problem?: string
   /**
    * Waiting for your Accept: what it offered (planning/pipeline-build.md, Approvals: commits with
    * trailers). `commit` is the approval as it would land on `base`, the branch's tip when it was
@@ -110,6 +126,22 @@ export type PipeRunRecord = {
    * tip as it is then.
    */
   offer?: { summary: string; commit: string | null; base: string; at: string }
+}
+
+/** One step of a mechanical rule, as it ran. Its shape is the publish procedure's (`shared/api-types.ts`). */
+export type RunStep = ProcedureStep
+
+/** Mechanical rules in the order they run, each with its steps. */
+export type RunProcedure = {
+  /** At an agent pipe's exit, or a mechanical pipe's own work. */
+  at: 'exit' | 'pipe'
+  /** At an exit: the summary the agent offered with. */
+  summary?: string
+  base: string
+  changed: string[]
+  rules: { name: string; steps: RunStep[]; overridden?: string }[]
+  /** Rules left out because the change touched none of their `paths:`. */
+  notMatched: string[]
 }
 
 export const runKey = (pipe: string, unit: string) => `${unit}:${pipe}`

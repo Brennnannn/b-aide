@@ -5,6 +5,8 @@ import { ApprovalView } from '../../components/endeavor/approval-view'
 import { BuildPlanBody } from '../../components/endeavor/build-plan'
 import { Endeavor } from '../../components/endeavor/endeavor'
 import { EndeavorMapHeader } from '../../components/endeavor/endeavor-map-header'
+import { OverrideDialog } from '../../components/endeavor/override-dialog'
+import { RuleSteps } from '../../components/endeavor/procedure'
 import { RunFailureView } from '../../components/endeavor/run-states'
 import { Markdown } from '../../components/markdown'
 import { ExplorerNav } from '../../components/nav/explorer-nav'
@@ -69,7 +71,7 @@ function Turn({ turn }: { turn: DialogueTurn }) {
  * view while a run waits for your Accept, then the conversations of its runs (labelled by pipe
  * when there are several).
  */
-function Body({ view, nodeLink, approval }: { view: EndeavorView; nodeLink: (id: string) => string; approval: ReactNode }) {
+function Body({ view, nodeLink, approval, onStop }: { view: EndeavorView; nodeLink: (id: string) => string; approval: ReactNode; onStop: () => void }) {
   const name = (pipe: string) => view.pipeline?.pipes.find((p) => p.id === pipe)?.name ?? pipe
   const opening = view.conversations[0]?.turns[0]
   // A new root's explanation is its first message, which is also its first conversation's opening turn: show it once
@@ -86,6 +88,14 @@ function Body({ view, nodeLink, approval }: { view: EndeavorView; nodeLink: (id:
         </div>
       )}
       {approval}
+      {view.pipeRun?.problem && (
+        <p className="text-sm text-error">
+          {name(view.pipeRun.pipe)} couldn’t start: {view.pipeRun.problem}
+        </p>
+      )}
+      {view.pipeRun?.procedure && (view.pipeRun.kind === 'mechanical' || view.pipeRun.waitingFor === 'continue') && (
+        <RuleSteps rules={view.pipeRun.procedure.rules} notMatched={view.pipeRun.procedure.notMatched} at={view.pipeRun.procedure.at} pipeName={name(view.pipeRun.pipe)} onStop={onStop} />
+      )}
       {view.conversations
         .filter((c) => c.turns.length > 0)
         .map((c) => (
@@ -111,6 +121,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   const { view, error } = useEndeavor(project, id)
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [overriding, setOverriding] = useState<string | null>(null)
   // The pane stays mounted across a tree's nodes: a press's state belongs to the node it was on
   useEffect(() => {
     setBusy(null)
@@ -149,7 +160,35 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   // Manual pipes your press would start here, the one asked for first; a reopen of an approved unit is muted
   const starts = view.starts.filter((s) => s.at === id && s.pressable).sort((a, b) => Number(b.waitsOnYou) - Number(a.waitsOnYou))
   const ringed = PROGRESS_COLORS['needs-work']
-  const actions: ActionItem[] = acting
+  // Your words start the earliest agent pipe your press works for, as the server picks it; a mechanical pipe takes none
+  const messageStart = view.starts.find((s) => s.at === id && s.pressable && view.pipeline?.pipes.find((p) => p.id === s.pipe)?.kind !== 'mechanical')
+  const step = (answer: 'continue' | 'skip' | 'abort') => act(answer, () => api.answerStep(project.dir, id, answer))
+  const pipeLabel = pipeRun ? pipeName(pipeRun.pipe) : ''
+  const abortPipe = { label: 'Abort', color: muted, confirm: `Abort ${pipeLabel}? It stops here, and only Start ${pipeLabel} runs it again.`, onClick: step('abort') }
+  // A mechanical pipe's steps, an agent pipe's exit at a confirm step, or a rule that escalated (decided 2026-12-09: Continue / Retry on the card)
+  const stepActions: ActionItem[] | null = !pipeRun
+    ? null
+    : pipeRun.problem
+      ? [{ label: 'Retry', color: ringed, onClick: act('Retry', () => api.retry(project.dir, id)) }]
+      : pipeRun.waitingFor === 'continue'
+        ? [
+            { label: 'Continue', color: ringed, onClick: step('continue') },
+            pipeRun.kind === 'mechanical' ? abortPipe : { ...abortPipe, confirm: `Abort this step? Its rule fails, and the failure goes back to ${pipeLabel}.` },
+          ]
+        : pipeRun.kind === 'mechanical' && pipeRun.status === 'running'
+          ? [{ label: 'Stop', color: muted, onClick: act('Stop', () => api.stop(project.dir, id)) }]
+          : pipeRun.kind === 'mechanical' && pipeRun.status === 'failed'
+            ? [
+                { label: 'Retry step', color: ringed, onClick: act('Retry step', () => api.retry(project.dir, id)) },
+                { label: 'Skip step', color: muted, onClick: step('skip') },
+                abortPipe,
+              ]
+            : !acting && pipeRun.status === 'waiting' && pipeRun.waitingFor === 'reply' && pipeRun.escalated?.length
+              ? pipeRun.escalated.map((rule) => ({ label: `Override ${rule}`, color: muted, onClick: () => setOverriding(rule) }))
+              : null
+  const actions: ActionItem[] = stepActions
+    ? stepActions
+    : acting
     ? [{ label: 'Stop', color: muted, onClick: act('Stop', () => api.stop(project.dir, id)) }]
     : view.run?.halt === 'failed' || pipeRun?.status === 'failed'
       ? [{ label: 'Retry', color: ringed, onClick: act('Retry', () => api.retry(project.dir, id)) }]
@@ -167,12 +206,16 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   const planFeedback = view.run?.agent === 'scoping' || Boolean(view.plan && !view.plan.tasks.some((t) => t.run))
   const placeholder = planFeedback
     ? 'Feedback on the plan'
-    : pipeRun?.waitingFor === 'accept'
+    : pipeRun?.kind === 'mechanical' || pipeRun?.problem
+      ? 'A mechanical pipe takes no messages'
+      : pipeRun?.waitingFor === 'continue'
+        ? 'Continue or Abort the step first'
+        : pipeRun?.waitingFor === 'accept'
       ? `Decline ${pipeName(pipeRun.pipe)}: say what to change`
       : pipeRun
         ? 'Reply'
-        : starts[0]
-          ? `Write to start ${pipeName(starts[0].pipe)}`
+        : messageStart
+          ? `Write to start ${pipeName(messageStart.pipe)}`
           : 'Nothing here takes a message now'
 
   const approval = pipeRun?.waitingFor === 'accept' && pipeRun.offer && unitTop(pipeRun.unit) === id ? (
@@ -229,7 +272,17 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
             placeholder={placeholder}
             run={acting || view.run?.halt === 'paused' ? view.run?.stats : undefined}
           >
-            <Body view={view} nodeLink={link} approval={approval} />
+            <Body view={view} nodeLink={link} approval={approval} onStop={act('Stop', () => api.stop(project.dir, id))} />
+            <OverrideDialog
+              rule={overriding}
+              pipeName={pipeLabel}
+              onClose={() => setOverriding(null)}
+              onOverride={(reason) => {
+                const rule = overriding
+                setOverriding(null)
+                if (rule) void act(`Override ${rule}`, () => api.override(project.dir, id, rule, reason))()
+              }}
+            />
             {actionError && <p className="text-sm text-error">{actionError}</p>}
           </Endeavor>
         }
