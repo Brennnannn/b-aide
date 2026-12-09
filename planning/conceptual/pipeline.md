@@ -584,6 +584,8 @@ Decided 2026-12-07, your call. Offers was dropped the same day (see [No Offers f
 | ID | A slug made from the first name (`scope`), never changed. Rules name pipes by it |
 | Kind | **Agent** or **mechanical** |
 | Applies to, Starts, Approves | [The three settings](#so-three-settings) |
+| Colour | Any colour, from a plain colour picker; tints the node's header and its icon while the node is on this pipe. Applied as a style, never a Tailwind class (decided 2026-12-09) |
+| Icon | A lucide icon, picked by searching lucide's own list and previewing from its CDN; the chosen SVG is saved as `icon.svg` in the pipe's folder, so it works offline, takes the pipe's colour and travels with the pipe. B-aide never bundles all of lucide (decided 2026-12-09) |
 
 A **mechanical pipe** is only those: its work is the mechanical rules attached to it, run in name order. Publish is one: its attached rules are the publish kinds (see [Where rules live](#where-rules-live)).
 

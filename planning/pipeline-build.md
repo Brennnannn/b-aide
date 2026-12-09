@@ -67,6 +67,7 @@ The base prompt.
 ```
 
 - A mechanical pipe has only `name`, `kind` and `rules`.
+- Any pipe may add `color:` (a CSS colour) and an `icon.svg` beside its `pipe.md` (chunk 11, decided 2026-12-09).
 - `sign-off/pipe.md` holds `rules`, `model`, `effort` and `maxTurns`; its prompt is B-aide's and any body is ignored.
 - The ID is the folder name.
 - **Read from `complete`'s tip**, never from the endeavor branch. Rules are read at each run of a mechanical rule, and at each fresh start for agentic rules and base prompts.
@@ -240,7 +241,7 @@ Run them in order unless "Can run beside" says otherwise. Each chunk lists the p
 - Attaching rules by ticks, in two lists: Project and Yours.
 - Pipe wrong from an escalation, and an accepted `suggest_change(kind: pipe)`.
 - Each run's log records the pipe version it ran with.
-- **Open (raised 2026-12-09, your question):** an icon and a colour per pipe, so you can see at a glance which pipe a node is on (the header's gradient and the chip's icon used to follow the old stage). Weight: a picker over every lucide icon defeats tree-shaking, and Tailwind classes built from a stored name are purged. **Colour decided 2026-12-09 (your call):** a plain colour picker, stored as a value and applied as a style, never a class. **Icon still open:** lucide-static serves every icon as an SVG by name from a CDN (`unpkg.com/lucide-static@<version>/icons/<name>.svg`) and ships `tags.json` (search words per icon), so a picker can search and preview remotely and keep only the chosen icon, e.g. as `icon.svg` in the pipe's folder. Settle before the pipe's form is built.
+- **An icon and a colour per pipe** (decided 2026-12-09, your calls; see [What a pipe holds](conceptual/pipeline.md#every-pipe)). Colour: a plain colour picker, stored in `pipe.md` as `color:` and applied as a style. Icon: the picker searches lucide-static's `tags.json` and previews each icon from the CDN (`unpkg.com/lucide-static@<version>/icons/<name>.svg`, version pinned); the chosen SVG is saved as `b-aide/pipes/<id>/icon.svg` with the rest of the pipe. The node's header gradient and the tree map chip's icon then follow the pipe its current step is on, and the four status colours stay on the step text and the outline.
 - Settings > Agents becomes one card per pipe, plus the legislator and the plumber, with evidence following the pipe ID.
 - **Done when:** the plumber edits Build's prompt with you, Save commits it, and the next fresh Build start uses it.
 
