@@ -2,11 +2,11 @@ import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from
 import { Link } from 'react-router-dom'
 import { ArrowLeftToLine, CheckCheck, ChevronRight, ListChecks, ListStart, MessageSquare, Play, RotateCcw, X } from 'lucide-react'
 import { Card } from '@ui'
-import type { NodeStrip, RootPill, RunStats, Segment, WaitingFor } from '../../../shared/api-types'
+import type { NodeStrip, RunStats, WaitingFor } from '../../../shared/api-types'
 import { Actions, type ActionItem } from '../actions'
 import { Circle } from 'lucide-react'
 import { ENDEAVOR_COLORS, PROGRESS_COLORS, StatusPill, describeActivity, type EndeavorActivity, type Progress, activityProgress, activityStyle } from '../status-pill'
-import { PipelinePill, PipelineStrip, stripProgress } from './pipeline-strip'
+import { PipelineStrip, stepText, stripProgress } from './pipeline-strip'
 
 /**
  * How much of an endeavor to show:
@@ -29,11 +29,6 @@ type EndeavorProps = {
   strip?: NodeStrip | null
   /** Pipe names by ID, for the strip's hover text. */
   pipeNames?: Record<string, string>
-  /** Full only: where pressing a strip's segment goes, when somewhere else (the node its run is on). */
-  stripLink?: (segment: Segment) => string | undefined
-  /** A root's pill, beside its strip: where the whole tree is. `pillActing` while a run goes in it. */
-  pill?: RootPill | null
-  pillActing?: boolean
   /** Notification only, for a real node: what it waits on you for, which picks its icon. */
   waitingFor?: WaitingFor
   /**
@@ -114,11 +109,11 @@ function heroStyle(heroId?: string): CSSProperties {
  * ```
  */
 export function Endeavor(props: EndeavorProps) {
-  const { mode, title, activity, strip, pipeNames, stripLink, pill, pillActing, waitingFor, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, cost, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
+  const { mode, title, activity, strip, pipeNames, waitingFor, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, cost, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
   const style = activity ? activityStyle(activity) : waitingFor ? { color: PROGRESS_COLORS['needs-work'], icon: WAIT_ICONS[waitingFor] } : { color: ENDEAVOR_COLORS.idle, icon: Circle }
   const pillColor = style.color
   const progress = givenProgress ?? (activity ? activityProgress(activity) : stripProgress(strip ?? null))
-  const describeIt = (count?: { complete: number; total: number }) => (activity ? describeActivity(activity, progress, count) : strip?.label || summary || 'Not reached')
+  const describeIt = (count?: { complete: number; total: number }) => (activity ? describeActivity(activity, progress, count) : stepText(strip ?? null, pipeNames) || summary || 'Not reached')
   const progressColor = PROGRESS_COLORS[progress]
 
   if (mode === 'chip') return <EndeavorChip title={title} icon={style.icon} iconColor={style.color} description={describeIt(childCount)} progress={progress} />
@@ -157,8 +152,7 @@ export function Endeavor(props: EndeavorProps) {
           </button>
         )}
         <ChildCount count={childCount} />
-        {pill !== undefined && <PipelinePill pill={pill} acting={Boolean(pillActing)} names={pipeNames} />}
-        {activity ? <StatusPill activity={activity} /> : <PipelineStrip strip={strip ?? null} names={pipeNames} size={isActive ? 'md' : 'sm'} link={isActive ? stripLink : undefined} />}
+        {activity ? <StatusPill activity={activity} /> : <PipelineStrip strip={strip ?? null} names={pipeNames} />}
       </div>
     </div>
   )

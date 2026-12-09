@@ -92,9 +92,6 @@ export function InnerNavItem({ item }: { item: NavItemData }) {
                     {item.label}
                 </div>
             ))}
-            {!isRail && item.trailing && !editing && (
-                <div className={`ml-auto min-w-0 max-w-[55%] shrink pl-2 ${item.remove ? "group-hover:hidden" : ""}`}>{item.trailing}</div>
-            )}
             {!isRail && item.remove && !editing && (
                 <button
                     type="button"

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { DialogueTurn, EndeavorView, ProjectRef, Segment } from '../../../shared/api-types'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import type { DialogueTurn, EndeavorView, ProjectRef } from '../../../shared/api-types'
 import { unitTop } from '../../../shared/node-state'
 import { ApprovalView } from '../../components/endeavor/approval-view'
 import { BuildPlanBody } from '../../components/endeavor/build-plan'
@@ -18,22 +18,29 @@ import { useAppEvents } from '../../lib/app-events'
 import { endeavorPath } from '../../lib/endeavor-path'
 import { projectPath } from '../../lib/projects'
 
-/** One endeavor's view, refetched whenever the API says its root changed. */
+/**
+ * One endeavor's view, refetched whenever the API says its root changed. Moving to another node
+ * keeps the last view until the new one arrives (the work pane draws the new node's card from it
+ * meanwhile, so the hero animation has a card to morph into); a reply for a node you've left is
+ * dropped.
+ */
 export function useEndeavor(project: ProjectRef, id: string) {
   const [view, setView] = useState<EndeavorView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const root = id.split('.')[0]!
+  const current = useRef(id)
+  current.current = id
   const load = useCallback(() => {
     api
       .endeavor(project.dir, id)
       .then((next) => {
+        if (current.current !== id) return
         setView(next)
         setError(null)
       })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+      .catch((err: unknown) => current.current === id && setError(err instanceof Error ? err.message : String(err)))
   }, [project.dir, id])
   useEffect(() => {
-    setView(null)
     load()
   }, [load])
   useAppEvents((event) => {
@@ -104,9 +111,15 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   const { view, error } = useEndeavor(project, id)
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  // The pane stays mounted across a tree's nodes: a press's state belongs to the node it was on
+  useEffect(() => {
+    setBusy(null)
+    setActionError(null)
+  }, [id])
 
   if (error && !view) return <div className="p-4 text-text-muted">{error}</div>
   if (!view) return null
+  if (view.id !== id) return <Loading project={project} view={view} id={id} />
 
   const link = (target: string) => endeavorPath(project, target)
   const progress = rollUpStrips(view.nodes)
@@ -172,12 +185,6 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
       onDecline={() => document.querySelector<HTMLTextAreaElement>('[data-message-input]')?.focus()}
     />
   ) : null
-  // A segment whose run is on another node (a unit pressed higher up), or paused on one, goes there
-  const stripLink = (segment: Segment) => {
-    const target = segment.state === 'paused' && segment.pausedOn ? segment.pausedOn : segment.unit ? unitTop(segment.unit) : undefined
-    return target && target !== id ? link(target) : undefined
-  }
-
   const mapNodes: TreeMapNode[] = view.nodes.map((node) => ({
     id: node.id,
     parentId: node.parentId,
@@ -214,8 +221,6 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
             childCount={childCount(id)}
             parent={parent ? { title: parent.title, link: link(parent.id) } : undefined}
             strip={view.strip}
-            stripLink={stripLink}
-            {...(id === view.root ? { pill: view.pill, pillActing: view.nodes.some((n) => n.strip?.segments.some((seg) => seg.state === 'running')) } : {})}
             pipeNames={pipeNames}
             progress={progress.get(id)}
             actions={actions.map((a) => ({ ...a, label: busy === a.label ? `${a.label}…` : a.label }))}
@@ -244,5 +249,29 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
         ))}
       />
     </>
+  )
+}
+
+/**
+ * While a node you moved to loads: its card and its children's cards drawn from the view you
+ * came from (same root), so the hero animation morphs the card you pressed into this one. Nothing
+ * for a node of another root.
+ */
+function Loading({ project, view, id }: { project: ProjectRef; view: EndeavorView; id: string }) {
+  const node = view.nodes.find((n) => n.id === id)
+  if (!node) return null
+  const pipeNames = Object.fromEntries((view.pipeline?.pipes ?? []).map((p) => [p.id, p.name]))
+  const link = (target: string) => endeavorPath(project, target)
+  const parent = node.parentId ? view.nodes.find((n) => n.id === node.parentId) : undefined
+  return (
+    <PaneLayout
+      mode="main-side"
+      left={<Endeavor mode="full" heroId={id} title={node.title} parent={parent ? { title: parent.title, link: link(parent.id) } : undefined} strip={node.strip} pipeNames={pipeNames} />}
+      right={view.nodes
+        .filter((n) => n.parentId === id)
+        .map((child) => (
+          <Endeavor key={child.id} mode="card" heroId={child.id} title={child.title} summary={child.summary} strip={child.strip} pipeNames={pipeNames} link={link(child.id)} />
+        ))}
+    />
   )
 }

@@ -1,9 +1,8 @@
-import { ChevronLeft, CircleDot, Folder, PenLine, Plus } from 'lucide-react'
+import { ChevronLeft, Folder, PenLine, Plus } from 'lucide-react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { Button, navLink, navNode, useHeaderBumpCtx, type NavItemData } from '@ui'
 import type { ProjectRef } from '../../../shared/api-types'
 import { InnerNav } from '../../components/nav/inner-nav'
-import { PipelinePill, pillColor } from '../../components/endeavor/pipeline-strip'
 import { projectPath, useRouteProject } from '../../lib/projects'
 import { ancestry, endeavorPath } from '../../lib/endeavor-path'
 import { NewEndeavorPage } from './new-endeavor'
@@ -49,7 +48,7 @@ function CreateButtons({ project, defaultPublish }: { project: ProjectRef; defau
 
 /**
  * Builds the sidebar tree from the layout's flat list: folders as nodes (in their order), roots
- * and drafts as links, each root with its pill's icon in its pill's colour.
+ * and drafts as links.
  */
 type LayoutCtx = { project: ProjectRef; roots: RootSummary[]; openRoot?: string; selected: string | null; renaming: string | null; onDraftDeleted: (id: string) => void }
 
@@ -91,19 +90,7 @@ function layoutItems(entries: SidebarEntry[], parent: string | null, ctx: Layout
           },
         })
       const root = ctx.roots.find((r) => r.id === entry.id)
-      // The root's pill at the right: where its whole tree is, red while something waits on you
-      return navLink({
-        id: entry.id,
-        link: endeavorPath(ctx.project, entry.id),
-        label: root?.title ?? entry.id,
-        icon: root ? (
-          <span title={root.pill?.label ?? 'No pipeline'} className="inline-flex">
-            <CircleDot style={{ color: pillColor(root.pill, root.acting) }} />
-          </span>
-        ) : undefined,
-        trailing: root?.pill ? <PipelinePill pill={root.pill} acting={root.acting} names={root.pipeNames} /> : undefined,
-        active,
-      })
+      return navLink({ id: entry.id, link: endeavorPath(ctx.project, entry.id), label: root?.title ?? entry.id, active })
     })
 }
 
@@ -169,7 +156,8 @@ function ProjectEndeavorPage({ project, endeavorId }: { project: ProjectRef; end
     )
   return (
     <div className={`relative h-full ${headerBump}`}>
-      <WorkPane key={endeavorId} project={project} id={endeavorId} />
+      {/* Keyed by root: within a tree it keeps the last view while the next node loads, for the hero animation */}
+      <WorkPane key={endeavorId.split('.')[0]} project={project} id={endeavorId} />
     </div>
   )
 }
