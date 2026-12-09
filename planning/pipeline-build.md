@@ -240,6 +240,7 @@ Run them in order unless "Can run beside" says otherwise. Each chunk lists the p
 - Attaching rules by ticks, in two lists: Project and Yours.
 - Pipe wrong from an escalation, and an accepted `suggest_change(kind: pipe)`.
 - Each run's log records the pipe version it ran with.
+- **Open (raised 2026-12-09, your question):** an icon and a colour per pipe, so you can see at a glance which pipe a node is on (the header's gradient and the chip's icon used to follow the old stage). Weight: a picker over every lucide icon defeats tree-shaking, and Tailwind classes built from a stored name are purged. Proposed: a curated set of icons imported by name in one map, and a fixed list of hues stored by name (`color: pink`) mapped to hex in code and applied as a style, leaving out the four status colours (red, yellow, green, grey). Settle before the pipe's form is built.
 - Settings > Agents becomes one card per pipe, plus the legislator and the plumber, with evidence following the pipe ID.
 - **Done when:** the plumber edits Build's prompt with you, Save commits it, and the next fresh Build start uses it.
 

@@ -75,17 +75,18 @@ const PUBLISH_LABELS: Record<PublishPlace['at'], (step?: number) => string> = {
 }
 
 /**
- * How far along the endeavor is, for the outline around it. Only three colours ever outline an
- * endeavor: `working` (yellow) while an agent runs, `complete` (green) once it's built and no
- * stage is under way, and `needs-work` (red) for everything else, so a freshly opened node
- * starts red.
+ * Where a node is, in the four colours its step, outline and chip share (decided 2026-12-09):
+ * `needs-work` (red) when the next action is yours (Reply, Accept, Start, Retry), `working`
+ * (yellow) while it carries on without you (Running, Paused, Stale), `complete` (green), and
+ * `unreached` (grey). Sample data only uses the first three.
  */
-export type Progress = 'complete' | 'working' | 'needs-work'
+export type Progress = 'complete' | 'working' | 'needs-work' | 'unreached'
 
 export const PROGRESS_COLORS: Record<Progress, string> = {
   complete: ENDEAVOR_COLORS.complete,
   working: '#eab308', // Tailwind yellow-500
   'needs-work': '#dc2626', // Tailwind red-600
+  unreached: '#6b7280', // Tailwind gray-500
 }
 
 /** How a progress reads in a sentence: "Build is working". */
@@ -93,6 +94,7 @@ export const PROGRESS_LABELS: Record<Progress, string> = {
   complete: 'complete',
   working: 'working',
   'needs-work': 'awaiting action',
+  unreached: 'not reached',
 }
 
 export function activityProgress({ stage, state, acting }: EndeavorActivity): Progress {

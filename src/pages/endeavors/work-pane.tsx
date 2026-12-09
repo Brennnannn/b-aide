@@ -122,12 +122,12 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   if (view.id !== id) return <Loading project={project} view={view} id={id} />
 
   const link = (target: string) => endeavorPath(project, target)
-  const progress = rollUpStrips(view.nodes)
+  const { progress, done } = rollUpStrips(view.nodes)
   const pipeNames = Object.fromEntries((view.pipeline?.pipes ?? []).map((p) => [p.id, p.name]))
   const children = view.nodes.filter((n) => n.parentId === id)
   const childCount = (nodeId: string) => {
     const kids = view.nodes.filter((n) => n.parentId === nodeId)
-    return { complete: kids.filter((k) => progress.get(k.id) === 'complete').length, total: kids.length }
+    return { complete: kids.filter((k) => done.get(k.id)).length, total: kids.length }
   }
   const act = (label: string, run: () => Promise<unknown>) => async () => {
     setBusy(label)
@@ -190,7 +190,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
     parentId: node.parentId,
     title: node.title,
     link: link(node.id),
-    lineColor: progress.get(node.id) === 'complete' ? ENDEAVOR_COLORS.complete : undefined,
+    lineColor: done.get(node.id) ? ENDEAVOR_COLORS.complete : undefined,
     content: <Endeavor mode="chip" title={node.title} strip={node.strip} progress={progress.get(node.id)} childCount={childCount(node.id)} />,
   }))
 
