@@ -33,6 +33,18 @@ Built 2026-12-08 (chunk 4 of [pipeline-build.md](pipeline-build.md)), **needs yo
 - **The approval view** (`src/components/endeavor/approval-view.tsx`) sits in the card's body while a run waits for your Accept: the agent's summary, **What lands** (the commit's diff against the branch's tip when it was offered), **Since <pipe>'s last accepted** (the same files against its previous approval of the unit), then **Accept <pipe>** and **Decline**. Decline puts you in the message box, whose words go to the agent. A root keeps all its nodes in one file, so both diffs show that file, other nodes' changes included.
 - **Notifications** fire when something new waits on you in any root (`src/lib/waiting-notifications.tsx`): a run's question, an offer, a Start asked for, a failed run. What already waits when the app opens doesn't notify, and a node whose waits all clear leaves the tray. The samples and Settings' test button are gone.
 
+## Mechanical rules and mechanical pipes on the card
+
+Built 2026-12-09 (chunk 5 of [pipeline-build.md](pipeline-build.md)), **needs your review**. The words were your call (Continue / Retry, 2026-12-09); the rest is a first cut.
+
+- **A confirm step** reads "Ship | Continue" in red, on a mechanical pipe and at an agent pipe's exit alike ("Check | Continue"). The actions are **Continue / Abort**; Abort asks first. The message box says "Continue or Abort the step first".
+- **A failed step** of a mechanical pipe reads "Ship | Retry" in red, with **Retry step / Skip step / Abort**. Its output's last lines and the whole output's path are in the body.
+- **Aborted** reads "Ship | Start" in red, with **Start Ship**, even though Ship starts automatically: only your press runs it again, from the top.
+- **The body** shows the run's rules, each with its steps (`RuleSteps` in `src/components/endeavor/procedure.tsx`, reusing the publish procedure's step rows): done, running with Stop, waiting at a confirm with its text, failed with its output, skipped struck through, rules left out by `paths:` listed under them. At an agent pipe's exit it shows only while a confirm waits; otherwise failures are the agent's to fix, in its conversation.
+- **Escalation:** when a rule failing at an agent pipe's exit reaches `escalateAfter`, B-aide writes a turn in the conversation (which rule, how often, its output) and the agent explains what it tried; the card reads "Dialogue | Reply". The action row adds **Override <rule>**, which opens a native `<dialog>` asking why (`src/components/endeavor/override-dialog.tsx`). Your reason goes into the conversation and onto the approval as `B-aide-Override: <rule> (<reason>)`.
+- **A pipe whose file has errors** (an unknown `kind:`, say) won't start: a press shows the file's errors under the card; an automatic start that fails leaves the run failed with the errors in its body, and Retry tries again.
+- **To try it:** on a scratch project, add a mechanical rule to an agent pipe's `rules:` on `complete` (one whose `run:` exits 1), and a mechanical pipe (`kind: mechanical`, `rules: [...]`) to the root's pipeline snapshot after an artifact pipe. Then offer from the agent pipe (three failures escalate), and let the mechanical pipe start after a landing.
+
 ## Pane layout
 
 `src/components/pane-layout/pane-layout.tsx`, which replaces `WorkPane`. `PaneLayout` takes `left` and `right` and a mode:
