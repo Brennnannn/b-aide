@@ -760,6 +760,8 @@ With the strip, the text beside it names only the one thing that matters: the fu
 
 **When it's built, review it with fresh eyes** (your request, 2026-12-07). You'll likely have forgotten this conversation by then. Once the strip exists, look at it cold; if it isn't intuitive, come back to this section and redesign rather than explain it.
 
+**Where your Start rings** (decided 2026-12-08, confirming chunk 2's readings): a manual sub-tree pipe's Start is asked only at the topmost node where it can start, not again at each node inside it (you can still press it lower down to start on just that part); and a manual pipe's Start rings over a stale approval, with the segment still hatched underneath.
+
 **Your buttons are generic words with the pipe's name:** **Start Scope** where today's says Plan build, **Accept Scope** where today's says Build plan. No field per pipe for button labels.
 
 ### Work on a consolidated unit
@@ -783,7 +785,9 @@ Example, the Stripe backend update root:
 - **The pill reads "Disputes: your reply".** Something waits on you, and that's what you'd open the tree for.
 - **You reply; Disputes' Dialogue is running.** Nothing waits on you; the earliest pipe with work going is Dialogue, so the pill reads **"Dialogue"**: the tree's furthest-behind point, which is what decides when it can reach Sign-off.
 - **Disputes approved, waiting for Start Scope.** Waiting on you again: **"Disputes: Start Scope"**; with two things waiting, **"2 waiting on you"**.
-- **Everything at Review ✓.** Sign-off starts by itself: **"Sign-off"**, then **"Sign-off: your Accept"**, then **"Publish"**, then **"Shipped"**.
+- **Everything at Review ✓.** Sign-off starts by itself: **"Sign-off"**, then **"Stripe backend update: your Accept"**, then **"Publish"**, then **"Shipped"**.
+
+**One thing waiting is always named by its node** (decided 2026-12-08, your call: the simplest rule, no special case): the top node of the unit it's on, a root-wide pipe's included, so Sign-off waiting reads with the root's title.
 
 Why the earliest pipe rather than the latest: a tree is only as far along as its slowest node, and the latest pipe would tell you a root is "in Review" while half of it is still being designed.
 

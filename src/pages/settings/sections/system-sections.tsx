@@ -4,8 +4,6 @@ import { Button, CheckboxField, FormField } from '@ui'
 import { useSettings } from '../../../lib/settings-context'
 import { useStatus } from '../../../lib/status-context'
 import type { Settings } from '../settings-model'
-import { useNotifications } from '../../../components/notifications/notifications'
-import { sendSampleNotifications } from '../../../lib/sample-notifications'
 import { getNotificationSound, playNotificationSound, setNotificationSound } from '../../../lib/notification-sound'
 import { Group, Hint, useSettingsForm } from './shared'
 import type { SettingsSection } from '../settings-section'
@@ -49,27 +47,7 @@ export function NotificationsSection() {
           </Button>
         </div>
       )}
-      <TestNotificationsButton />
     </Group>
-  )
-}
-
-/**
- * TEMPORARY: five sample nodes arriving at once (more than the three the stack shows), to see
- * the tray stack. Remove once real notifications fire when a node moves to awaiting action.
- */
-function TestNotificationsButton() {
-  const { notify } = useNotifications()
-  const { status } = useStatus()
-  const project = status?.projects[0]
-
-  const send = () => project && sendSampleNotifications(notify, project)
-
-  return (
-    <Button onClick={send} disabled={!project} className="self-start gap-1.5 text-xs">
-      <Bell className="h-3.5 w-3.5" />
-      Send test notifications
-    </Button>
   )
 }
 

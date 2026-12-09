@@ -3,7 +3,7 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { Button, navLink, navNode, useHeaderBumpCtx, type NavItemData } from '@ui'
 import type { ProjectRef } from '../../../shared/api-types'
 import { InnerNav } from '../../components/nav/inner-nav'
-import { pillColor } from '../../components/endeavor/pipeline-strip'
+import { PipelinePill, pillColor } from '../../components/endeavor/pipeline-strip'
 import { projectPath, useRouteProject } from '../../lib/projects'
 import { ancestry, endeavorPath } from '../../lib/endeavor-path'
 import { NewEndeavorPage } from './new-endeavor'
@@ -91,7 +91,7 @@ function layoutItems(entries: SidebarEntry[], parent: string | null, ctx: Layout
           },
         })
       const root = ctx.roots.find((r) => r.id === entry.id)
-      // The pill, plainly, until chunk 4 designs it: a dot coloured by whether something waits on you, the label on hover
+      // The root's pill at the right: where its whole tree is, red while something waits on you
       return navLink({
         id: entry.id,
         link: endeavorPath(ctx.project, entry.id),
@@ -101,6 +101,7 @@ function layoutItems(entries: SidebarEntry[], parent: string | null, ctx: Layout
             <CircleDot style={{ color: pillColor(root.pill, root.acting) }} />
           </span>
         ) : undefined,
+        trailing: root?.pill ? <PipelinePill pill={root.pill} acting={root.acting} names={root.pipeNames} /> : undefined,
         active,
       })
     })

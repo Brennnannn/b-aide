@@ -1,40 +1,116 @@
+import type { CSSProperties } from 'react'
+import { Link } from 'react-router-dom'
 import type { NodeStrip, RootPill, Segment, SegmentState } from '../../../shared/api-types'
+import { waitingWords } from '../../../shared/node-state'
 import { PROGRESS_COLORS, type Progress } from '../status-pill'
 
 /**
- * A node's pipeline strip, shown plainly: one small square per pipe, then the label. Chunk 4 of
- * planning/pipeline-build.md designs the real strip; this only makes the API's state visible.
+ * A node's pipeline strip (planning/conceptual/pipeline.md, Where a node is): one segment per pipe
+ * in the root's snapshot, then the one-line label. The seven segment states:
+ *
+ * - approved: filled green;
+ * - running: filled yellow, pulsing;
+ * - waiting on you (Start, Accept, a reply): hollow, ringed red;
+ * - stale: hatched grey;
+ * - paused on a concern it threw: hollow, dashed;
+ * - failed (Retry waits on you): filled red;
+ * - not reached: a faint outline.
+ *
+ * A segment showing a run or a Start over a stale approval keeps the hatching underneath.
  */
 
-const LOOK: Record<SegmentState, { style: React.CSSProperties; className?: string; word: string }> = {
-  approved: { style: { background: PROGRESS_COLORS.complete, borderColor: PROGRESS_COLORS.complete }, word: 'approved' },
-  running: { style: { background: PROGRESS_COLORS.working, borderColor: PROGRESS_COLORS.working }, className: 'animate-pulse', word: 'running' },
-  waiting: { style: { borderColor: PROGRESS_COLORS['needs-work'], boxShadow: `0 0 0 2px ${PROGRESS_COLORS['needs-work']}55` }, word: 'waiting on you' },
-  stale: {
-    style: { borderColor: 'var(--color-text-muted)', background: 'repeating-linear-gradient(45deg, var(--color-text-muted) 0 2px, transparent 2px 4px)' },
-    word: 'stale',
-  },
-  paused: { style: { borderColor: 'var(--color-text-muted)', borderStyle: 'dashed' }, word: 'paused on a concern' },
-  failed: { style: { background: PROGRESS_COLORS['needs-work'], borderColor: PROGRESS_COLORS['needs-work'] }, word: 'failed' },
-  empty: { style: { borderColor: 'var(--color-trim)' }, word: 'not reached' },
+const ATTENTION = PROGRESS_COLORS['needs-work']
+const HATCH = 'repeating-linear-gradient(135deg, var(--color-text-muted) 0 1.5px, transparent 1.5px 4px)'
+/** The hatching over a fill: darker stripes, so they show on yellow and red. */
+const HATCH_OVER = 'repeating-linear-gradient(135deg, rgb(0 0 0 / 0.45) 0 1.5px, transparent 1.5px 4px)'
+
+const LOOK: Record<SegmentState, { style: CSSProperties; className?: string; word: string }> = {
+  approved: { style: { backgroundColor: PROGRESS_COLORS.complete, borderColor: PROGRESS_COLORS.complete }, word: 'approved' },
+  running: { style: { backgroundColor: PROGRESS_COLORS.working, borderColor: PROGRESS_COLORS.working }, className: 'animate-pulse', word: 'running' },
+  waiting: { style: { borderColor: ATTENTION, borderWidth: 2, boxShadow: `0 0 0 2px ${ATTENTION}40` }, word: 'waiting on you' },
+  stale: { style: { borderColor: 'var(--color-text-muted)', backgroundImage: HATCH }, word: 'stale: an earlier pipe approved since' },
+  paused: { style: { borderColor: 'var(--color-text-muted)', borderStyle: 'dashed', borderWidth: 1.5 }, word: 'paused on a concern' },
+  failed: { style: { backgroundColor: ATTENTION, borderColor: ATTENTION }, word: 'failed' },
+  empty: { style: { borderColor: 'color-mix(in srgb, var(--color-text-muted) 45%, transparent)' }, word: 'not reached' },
 }
 
-const describe = (segment: Segment, names: Record<string, string>) => {
+const WAIT_WORDS = { start: 'waiting for your Start', accept: 'waiting for your Accept', reply: 'waiting for your reply', retry: 'failed: Retry waits on you' } as const
+
+/** A segment's hover text: "Dialogue: waiting for your Accept". */
+export function describeSegment(segment: Segment, names: Record<string, string>) {
   const name = names[segment.pipe] ?? segment.pipe
-  const what = segment.state === 'waiting' && segment.waitingFor ? `waiting on your ${segment.waitingFor === 'start' ? 'Start' : segment.waitingFor === 'accept' ? 'Accept' : segment.waitingFor}` : LOOK[segment.state].word
-  return `${name}: ${what}${segment.stale && segment.state !== 'stale' ? ' (its approval is stale)' : ''}${segment.unit ? ` · ${segment.unit}` : ''}`
+  const what = (segment.state === 'waiting' || segment.state === 'failed') && segment.waitingFor ? WAIT_WORDS[segment.waitingFor] : LOOK[segment.state].word
+  return `${name}: ${what}${segment.stale && segment.state !== 'stale' ? ' (over a stale approval)' : ''}`
 }
 
-export function PipelineStrip({ strip, names = {}, problem }: { strip: NodeStrip | null; names?: Record<string, string>; problem?: string }) {
+function SegmentMark({ segment, names, size }: { segment: Segment; names: Record<string, string>; size: 'sm' | 'md' }) {
+  const look = LOOK[segment.state]
+  const style: CSSProperties = { ...look.style }
+  // Something else shown over a stale approval keeps the hatching, over its fill if it has one
+  if (segment.stale && segment.state !== 'stale') style.backgroundImage = style.backgroundColor ? HATCH_OVER : HATCH
+  const dims = size === 'md' ? 'h-3 w-5' : 'h-2.5 w-4'
+  const label = describeSegment(segment, names)
+  return <span role="img" aria-label={label} title={label} className={`inline-block shrink-0 rounded-[3px] border ${dims} ${look.className ?? ''}`} style={style} />
+}
+
+/**
+ * The strip and its label. `link` gives a segment somewhere to go when pressed (the node its run
+ * is on, or the node its concern waits on); leave it out where the strip sits inside a link.
+ */
+export function PipelineStrip({
+  strip,
+  names = {},
+  problem,
+  size = 'sm',
+  link,
+}: {
+  strip: NodeStrip | null
+  names?: Record<string, string>
+  problem?: string
+  size?: 'sm' | 'md'
+  link?: (segment: Segment) => string | undefined
+}) {
   if (!strip) return <span className="text-xs text-text-muted" title={problem}>No pipeline</span>
+  const waiting = strip.segments.some((s) => s.state === 'waiting' || s.state === 'failed')
   return (
-    <span className="inline-flex items-center gap-2">
-      <span className="inline-flex items-center gap-0.5" aria-label="Pipeline">
-        {strip.segments.map((segment) => (
-          <span key={segment.pipe} title={describe(segment, names)} className={`inline-block h-3 w-3 rounded-[3px] border ${LOOK[segment.state].className ?? ''}`} style={LOOK[segment.state].style} />
-        ))}
+    <span className="inline-flex min-w-0 items-center gap-2">
+      <span className="inline-flex items-center gap-[3px]">
+        {strip.segments.map((segment) => {
+          const to = link?.(segment)
+          const mark = <SegmentMark segment={segment} names={names} size={size} />
+          return to ? (
+            <Link key={segment.pipe} to={to} className="inline-flex rounded-[3px] hover:brightness-125">
+              {mark}
+            </Link>
+          ) : (
+            <span key={segment.pipe} className="inline-flex">
+              {mark}
+            </span>
+          )
+        })}
       </span>
-      {strip.label && <span className="text-sm text-text-muted whitespace-nowrap">{strip.label}</span>}
+      {strip.label && (
+        <span className={`truncate whitespace-nowrap text-sm ${waiting ? 'font-medium' : 'text-text-muted'}`} style={waiting ? { color: ATTENTION } : undefined}>
+          {strip.label}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** A root's pill: a word or two for the whole tree, red while something waits on you. */
+export function PipelinePill({ pill, acting, names = {}, className = '' }: { pill: RootPill | null; acting: boolean; names?: Record<string, string>; className?: string }) {
+  if (!pill) return null
+  const color = pillColor(pill, acting)
+  // With several waiting, the hover lists them
+  const title = pill.waiting.length > 1 ? pill.waiting.map((w) => `${w.title}: ${waitingWords(names[w.pipe] ?? w.pipe, w.for)}`).join('\n') : pill.label
+  return (
+    <span
+      title={title}
+      className={`inline-flex max-w-full items-center truncate whitespace-nowrap rounded-full border px-2 text-xs leading-5 ${className}`}
+      style={{ borderColor: color, color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}
+    >
+      <span className="truncate">{pill.label}</span>
     </span>
   )
 }
@@ -65,9 +141,9 @@ export function rollUpStrips(nodes: { id: string; parentId: string | null; strip
   return progress
 }
 
-/** A root's pill as plain text, coloured by whether something waits on you. */
+/** A root's pill colour: red while something waits on you, yellow while a run goes, green once done, grey otherwise. */
 export function pillColor(pill: RootPill | null, acting: boolean) {
-  if (pill?.waiting.length) return PROGRESS_COLORS['needs-work']
+  if (pill?.waiting.length) return ATTENTION
   if (acting) return PROGRESS_COLORS.working
   if (pill?.label === 'Shipped' || pill?.label === 'Signed off') return PROGRESS_COLORS.complete
   return 'var(--color-text-muted)'

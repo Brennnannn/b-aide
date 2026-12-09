@@ -56,6 +56,7 @@ export async function projectEndeavors(dir: string): Promise<ProjectEndeavors> {
       title: node.title,
       summary: summaryOf(node.explanation),
       pill: pipeline.state?.pill ?? null,
+      pipeNames: Object.fromEntries((pipeline.snapshot?.pipes ?? []).map((p) => [p.id, p.name])),
       acting: Object.values(state.runs).some((r) => r.root === root && isActing(r)) || Object.values(state.pipeRuns).some((r) => r.root === root && r.status === 'running'),
       worktree: worktree && endeavorWorktree(dir, root) ? { path: worktree.path, port: worktree.port } : null,
     })

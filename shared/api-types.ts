@@ -308,7 +308,7 @@ export type PublishRuleRef = { name: string; description: string }
 export type DraftEntry = { id: string; parent: string | null; kind: 'draft'; title: string; publish: string }
 
 /** A root as the sidebar shows it: its pill says where the whole tree is (`null` without a readable pipeline). */
-export type RootSummary = { id: string; title: string; summary: string; pill: RootPill | null; acting: boolean; worktree: { path: string; port: number } | null }
+export type RootSummary = { id: string; title: string; summary: string; pill: RootPill | null; pipeNames: Record<string, string>; acting: boolean; worktree: { path: string; port: number } | null }
 
 /** A project's sidebar: the layout, its roots, this machine's drafts, and the publish kinds to pick from. */
 export type ProjectEndeavors = { layout: LayoutEntry[]; roots: RootSummary[]; drafts: DraftEntry[]; publishRules: PublishRuleRef[] }
@@ -335,6 +335,29 @@ export type PipeRunView = {
   waitingFor?: 'accept' | 'reply'
   pausedOn?: string
   offer?: { summary: string; commit: string | null }
+}
+
+/** One file's change: its path, line counts and unified diff (from its first `@@`). */
+export type FileDiff = { path: string; added: number; removed: number; diff: string }
+
+/**
+ * The approval view, for a run waiting for your Accept: its manifest (`summary`), the approval as
+ * it would land (`commit`, `null` when the artifact is unchanged and approving makes no commit)
+ * with its diff against `base`, and the same files against this pipe's previous accepted
+ * approval of the unit, when there is one.
+ */
+export type ApprovalView = {
+  pipe: string
+  pipeName: string
+  unit: string
+  /** The unit's top node's title. */
+  title: string
+  summary: string
+  offeredAt: string
+  commit: string | null
+  base: string
+  changes: FileDiff[]
+  previous: { commit: string; subject: string; at: string; changes: FileDiff[] } | null
 }
 
 /** Everything the work pane shows for one endeavor. */

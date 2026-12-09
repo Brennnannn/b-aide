@@ -22,13 +22,13 @@ type ProjectState = {
   renaming: string | null
 }
 
-type Store = { state: ProjectState; listeners: Set<() => void>; loading: boolean }
+type Store = { state: ProjectState; listeners: Set<() => void>; loading: boolean; again: boolean }
 const stores = new Map<string, Store>()
 
 function storeFor(dir: string): Store {
   let store = stores.get(dir)
   if (!store) {
-    store = { state: { data: null, error: null, selected: null, renaming: null }, listeners: new Set(), loading: false }
+    store = { state: { data: null, error: null, selected: null, renaming: null }, listeners: new Set(), loading: false, again: false }
     stores.set(dir, store)
   }
   return store
@@ -42,14 +42,17 @@ function set(dir: string, next: Partial<ProjectState>) {
 
 async function load(dir: string) {
   const store = storeFor(dir)
-  if (store.loading) return
+  // A change while loading reloads once it's done, so the last change is never missed
+  if (store.loading) return void (store.again = true)
   store.loading = true
+  store.again = false
   try {
     set(dir, { data: await api.endeavors(dir), error: null })
   } catch (error) {
     set(dir, { error: error instanceof Error ? error.message : String(error) })
   } finally {
     store.loading = false
+    if (store.again) void load(dir)
   }
 }
 

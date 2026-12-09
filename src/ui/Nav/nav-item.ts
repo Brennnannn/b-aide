@@ -6,6 +6,8 @@ type NavItemBase = {
      * dropped onto, and only in a nav given `onMove` (see `NavMove`); without either, nothing drags.
      */
     id?: string;
+    /** Shown at the row's right, after the label (a root's pill). */
+    trailing?: React.ReactNode;
     /** Highlighted as the current item (the open page, the selected folder). */
     active?: boolean;
     /**

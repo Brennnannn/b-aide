@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { DialogueTurn, EndeavorView, PipeStart, ProjectRef } from '../../../shared/api-types'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import type { DialogueTurn, EndeavorView, ProjectRef, Segment } from '../../../shared/api-types'
+import { unitTop } from '../../../shared/node-state'
+import { ApprovalView } from '../../components/endeavor/approval-view'
 import { BuildPlanBody } from '../../components/endeavor/build-plan'
 import { Endeavor } from '../../components/endeavor/endeavor'
 import { EndeavorMapHeader } from '../../components/endeavor/endeavor-map-header'
@@ -7,7 +9,7 @@ import { RunFailureView } from '../../components/endeavor/run-states'
 import { Markdown } from '../../components/markdown'
 import { ExplorerNav } from '../../components/nav/explorer-nav'
 import { PaneLayout } from '../../components/pane-layout/pane-layout'
-import { ENDEAVOR_COLORS } from '../../components/status-pill'
+import { ENDEAVOR_COLORS, PROGRESS_COLORS } from '../../components/status-pill'
 import { rollUpStrips } from '../../components/endeavor/pipeline-strip'
 import type { TreeMapNode } from '../../components/tree-map/tree-map'
 import type { ActionItem } from '../../components/actions'
@@ -56,10 +58,11 @@ function Turn({ turn }: { turn: DialogueTurn }) {
 }
 
 /**
- * The card's body: what the node is, its Answer (or its build plan, once it has one), what a run
- * offers for your Accept, then the conversations of its runs (labelled by pipe when there are several).
+ * The card's body: what the node is, its Answer (or its build plan, once it has one), the approval
+ * view while a run waits for your Accept, then the conversations of its runs (labelled by pipe
+ * when there are several).
  */
-function Body({ view, nodeLink }: { view: EndeavorView; nodeLink: (id: string) => string }) {
+function Body({ view, nodeLink, approval }: { view: EndeavorView; nodeLink: (id: string) => string; approval: ReactNode }) {
   const name = (pipe: string) => view.pipeline?.pipes.find((p) => p.id === pipe)?.name ?? pipe
   const opening = view.conversations[0]?.turns[0]
   // A new root's explanation is its first message, which is also its first conversation's opening turn: show it once
@@ -75,12 +78,7 @@ function Body({ view, nodeLink }: { view: EndeavorView; nodeLink: (id: string) =
           <Markdown text={view.answer || '(empty)'} />
         </div>
       )}
-      {view.pipeRun?.offer && (
-        <div className="flex flex-col gap-1 rounded-lg border border-trim p-3">
-          <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">{name(view.pipeRun.pipe)} offers its approval</div>
-          <Markdown text={view.pipeRun.offer.summary} />
-        </div>
-      )}
+      {approval}
       {view.conversations
         .filter((c) => c.turns.length > 0)
         .map((c) => (
@@ -93,44 +91,7 @@ function Body({ view, nodeLink }: { view: EndeavorView; nodeLink: (id: string) =
         ))}
       {view.run?.halt === 'failed' && view.run.failure && <RunFailureView agent={view.run.agent[0]!.toUpperCase() + view.run.agent.slice(1)} failure={view.run.failure} />}
       {view.planAction?.kind === 'blocked' && <p className="text-sm text-text-muted">Plan build isn’t available. {view.planAction.reason}</p>}
-      <PipelineDetails view={view} />
     </div>
-  )
-}
-
-const startWords = (start: PipeStart, title: (id: string) => string) => {
-  const list = (ids: string[]) => (ids.length ? ids.map(title).join(', ') : 'none')
-  if (start.startable) return `${start.waitsOnYou ? 'Waiting on your Start' : 'Can start'}. Batch: ${list(start.batch)}. Context: ${list(start.context)}.`
-  if (!start.waitMet) return `Waiting on ${list(start.waitingOn)}.`
-  if (start.overlap.length) return `Held by a run on ${list(start.overlap)}.`
-  return 'Nothing to do: every node is past it.'
-}
-
-/**
- * Where this node is in its root's pipeline, shown plainly until chunk 4 designs it: the pill,
- * and each unit a pipe could start on that holds this node, with its wait and batch.
- */
-function PipelineDetails({ view }: { view: EndeavorView }) {
-  const title = (id: string) => view.nodes.find((n) => n.id === id)?.title ?? id
-  const name = (pipe: string) => view.pipeline?.pipes.find((p) => p.id === pipe)?.name ?? pipe
-  if (!view.pipeline) return <p className="text-sm text-text-muted">No pipeline. {view.pipelineProblem}</p>
-  return (
-    <details className="rounded-md border border-trim px-2 py-1 text-sm">
-      <summary className="cursor-pointer text-text-muted">
-        Pipeline: {view.pipeline.name}
-        {view.pill && ` · ${view.pill.label}`}
-      </summary>
-      <ul className="flex flex-col gap-1 py-1">
-        {view.starts.map((start) => (
-          <li key={`${start.pipe} ${start.unit}`}>
-            <span className="font-medium">
-              {name(start.pipe)} at {title(start.at)}
-            </span>{' '}
-            <span className="text-text-muted">{startWords(start, title)}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
   )
 }
 
@@ -172,21 +133,22 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   const muted = 'var(--color-text-muted)'
   const pipeName = (pipe: string) => pipeNames[pipe] ?? pipe
   const pipeRun = view.pipeRun
-  // Manual pipes your press would start here, the one asked for first (chunk 4 designs these controls)
+  // Manual pipes your press would start here, the one asked for first; a reopen of an approved unit is muted
   const starts = view.starts.filter((s) => s.at === id && s.pressable).sort((a, b) => Number(b.waitsOnYou) - Number(a.waitsOnYou))
+  const ringed = PROGRESS_COLORS['needs-work']
   const actions: ActionItem[] = acting
     ? [{ label: 'Stop', color: muted, onClick: act('Stop', () => api.stop(project.dir, id)) }]
     : view.run?.halt === 'failed' || pipeRun?.status === 'failed'
-      ? [{ label: 'Retry', color, onClick: act('Retry', () => api.retry(project.dir, id)) }]
+      ? [{ label: 'Retry', color: ringed, onClick: act('Retry', () => api.retry(project.dir, id)) }]
       : pipeRun?.waitingFor === 'accept'
-        ? [{ label: `Accept ${pipeName(pipeRun.pipe)}`, color, onClick: act(`Accept ${pipeName(pipeRun.pipe)}`, () => api.accept(project.dir, id)) }]
+        ? [] // Accept and Decline are the approval view's
         : view.planAction?.kind === 'build-plan'
           ? [{ label: 'Build plan', color, onClick: act('Build plan', () => api.buildPlan(project.dir, id)) }]
           : view.planAction?.kind === 'plan-build'
             ? [{ label: 'Plan build', color, onClick: act('Plan build', () => api.planBuild(project.dir, id)) }]
             : pipeRun
               ? []
-              : starts.map((s) => ({ label: `Start ${pipeName(s.pipe)}`, color: s.waitsOnYou ? color : muted, onClick: act(`Start ${pipeName(s.pipe)}`, () => api.startPipe(project.dir, id, s.pipe)) }))
+              : starts.map((s) => ({ label: `Start ${pipeName(s.pipe)}`, color: s.waitsOnYou ? ringed : muted, onClick: act(`Start ${pipeName(s.pipe)}`, () => api.startPipe(project.dir, id, s.pipe)) }))
 
   // While its plan is scoped or waits for Build plan, the message box takes feedback on the plan
   const planFeedback = view.run?.agent === 'scoping' || Boolean(view.plan && !view.plan.tasks.some((t) => t.run))
@@ -199,6 +161,22 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
         : starts[0]
           ? `Write to start ${pipeName(starts[0].pipe)}`
           : 'Nothing here takes a message now'
+
+  const approval = pipeRun?.waitingFor === 'accept' && pipeRun.offer && unitTop(pipeRun.unit) === id ? (
+    <ApprovalView
+      project={project.dir}
+      id={id}
+      offer={pipeRun.offer.commit ?? pipeRun.offer.summary}
+      busy={busy === 'accept'}
+      onAccept={act('accept', () => api.accept(project.dir, id))}
+      onDecline={() => document.querySelector<HTMLTextAreaElement>('[data-message-input]')?.focus()}
+    />
+  ) : null
+  // A segment whose run is on another node (a unit pressed higher up), or paused on one, goes there
+  const stripLink = (segment: Segment) => {
+    const target = segment.state === 'paused' && segment.pausedOn ? segment.pausedOn : segment.unit ? unitTop(segment.unit) : undefined
+    return target && target !== id ? link(target) : undefined
+  }
 
   const mapNodes: TreeMapNode[] = view.nodes.map((node) => ({
     id: node.id,
@@ -236,6 +214,8 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
             childCount={childCount(id)}
             parent={parent ? { title: parent.title, link: link(parent.id) } : undefined}
             strip={view.strip}
+            stripLink={stripLink}
+            {...(id === view.root ? { pill: view.pill, pillActing: view.nodes.some((n) => n.strip?.segments.some((seg) => seg.state === 'running')) } : {})}
             pipeNames={pipeNames}
             progress={progress.get(id)}
             actions={actions.map((a) => ({ ...a, label: busy === a.label ? `${a.label}…` : a.label }))}
@@ -244,7 +224,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
             placeholder={placeholder}
             run={acting || view.run?.halt === 'paused' ? view.run?.stats : undefined}
           >
-            <Body view={view} nodeLink={link} />
+            <Body view={view} nodeLink={link} approval={approval} />
             {actionError && <p className="text-sm text-error">{actionError}</p>}
           </Endeavor>
         }

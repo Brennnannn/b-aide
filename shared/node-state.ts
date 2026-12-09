@@ -74,8 +74,15 @@ export type Segment = {
 /** A node's strip, one segment per pipe in the snapshot's order, and the one-line label beside it. */
 export type NodeStrip = { segments: Segment[]; label: string }
 
-/** One thing waiting on you, for the pill. `node` is the unit's top node. */
-export type WaitingItem = { pipe: string; unit: string; node: string; for: WaitingFor }
+/**
+ * One thing waiting on you, for the pill and notifications. `node` is the unit's top node, with
+ * its `title` and its ancestors' titles (`path`, the root first, its parent last).
+ */
+export type WaitingItem = { pipe: string; unit: string; node: string; for: WaitingFor; title: string; path: string[] }
+
+/** What a wait asks of you, in the strip's words: "Start Check", "Dialogue: your Accept". */
+export const waitingWords = (pipeName: string, wait: WaitingFor) =>
+  ({ start: `Start ${pipeName}`, accept: `${pipeName}: your Accept`, reply: `${pipeName}: your reply`, retry: `${pipeName}: Retry` })[wait]
 
 /** A root's pill: a word or two for the whole tree, and everything waiting on you in it. */
 export type RootPill = { label: string; waiting: WaitingItem[] }
@@ -249,7 +256,13 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
 
   const waiting: WaitingItem[] = []
   const seen = new Set<string>()
-  const add = (item: WaitingItem) => {
+  const path = (id: string) => {
+    const titles: string[] = []
+    for (let at = parentId(id); at; at = parentId(at)) titles.unshift(title(at))
+    return titles
+  }
+  const add = (wait: Omit<WaitingItem, 'title' | 'path'>) => {
+    const item: WaitingItem = { ...wait, title: title(wait.node), path: path(wait.node) }
     const key = `${item.pipe} ${item.unit} ${item.for}`
     if (seen.has(key)) return
     seen.add(key)
@@ -271,10 +284,8 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
     if (waiting.length === 1) {
       const item = waiting[0]!
       const what = { start: `Start ${name(item.pipe)}`, accept: 'your Accept', reply: 'your reply', retry: `Retry ${name(item.pipe)}` }[item.for]
-      // A root-wide pipe is named by its pipe ("Sign-off: your Accept"); anything else by its node ("Disputes: your reply")
-      const rootWide = item.node === rootId && pipes[index.get(item.pipe)!]!.appliesTo !== 'node'
-      if (rootWide) return item.for === 'start' ? what : `${name(item.pipe)}: ${what}`
-      return `${title(item.node)}: ${what}`
+      // Always named by the unit's top node ("Disputes: your reply"), a root-wide pipe too (decided 2026-12-08)
+      return `${item.title}: ${what}`
     }
     // Otherwise the earliest pipe with work going: the tree's furthest-behind point
     const going = runs.filter((r) => index.has(r.pipe) && r.nodes.some((n) => known.has(n))).map((r) => index.get(r.pipe)!)
@@ -298,8 +309,7 @@ function stripLabel(segments: Segment[], pipes: SnapshotPipe[], title: (id: stri
   const name = (pipe: string) => pipes.find((p) => p.id === pipe)?.name ?? pipe
   const waiting = segments.find((s) => s.state === 'waiting' || s.state === 'failed')
   if (waiting) {
-    const n = name(waiting.pipe)
-    return { start: `Start ${n}`, accept: `${n}: your Accept`, reply: `${n}: your reply`, retry: `${n}: Retry` }[waiting.waitingFor ?? 'reply']
+    return waitingWords(name(waiting.pipe), waiting.waitingFor ?? 'reply')
   }
   const paused = segments.find((s) => s.state === 'paused')
   if (paused) return paused.pausedOn ? `${name(paused.pipe)}: paused on ${title(paused.pausedOn)}` : `${name(paused.pipe)}: paused`

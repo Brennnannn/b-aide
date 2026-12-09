@@ -6,7 +6,7 @@ import { OuterNav } from './nav/outer-nav'
 import { NavCenterTargetContext } from './nav/nav-center'
 import { NotificationTray, NotificationsProvider } from './notifications/notifications'
 import { PageOrStandalone, SidePaneProvider } from './pane-layout/pane-layout'
-import { useSampleNotifications } from '../lib/sample-notifications'
+import { WaitingNotifications } from '../lib/waiting-notifications'
 import { useKeybind } from '../lib/settings-context'
 import { useStatus } from '../lib/status-context'
 import { TerminalPanel } from './terminal/terminal-panel'
@@ -39,7 +39,7 @@ export function AppShell() {
       <NotificationsProvider>
         <SidePaneProvider>
           <PageKeybinds />
-          <SampleNotifications />
+          <WaitingNotifications />
           <div className="flex flex-col h-full w-full overflow-hidden bg-background text-text">
             <OuterNav
               navItems={[mainNav]}
@@ -56,12 +56,6 @@ export function AppShell() {
       </NotificationsProvider>
     </NavCenterTargetContext.Provider>
   )
-}
-
-/** TEMPORARY: sample notifications in the tray and history (src/lib/sample-notifications.ts). */
-function SampleNotifications() {
-  useSampleNotifications()
-  return null
 }
 
 /** The keybinds that open a page (Settings > Keybinds). */

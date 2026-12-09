@@ -1,4 +1,4 @@
-import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status } from '../../shared/api-types'
+import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView } from '../../shared/api-types'
 import type { Settings } from '../../shared/settings'
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -37,6 +37,8 @@ export const api = {
   /** Sends a draft's first message: creates the root and starts its Dialogue. */
   createRoot: (project: string, draft: DraftEntry, message: string) => request<{ id: string }>('POST', '/api/endeavors/create', { project, draft, message }),
   endeavor: (project: string, id: string) => request<EndeavorView>('GET', `/api/endeavor?${new URLSearchParams({ project, id })}`),
+  /** The approval view of a run waiting for your Accept on this node, or `null`. */
+  approval: (project: string, id: string) => request<ApprovalView | null>('GET', `/api/endeavor/approval?${new URLSearchParams({ project, id })}`),
   /** Your message in the node's Dialogue, or feedback on its waiting plan (queued while its session runs). */
   sendMessage: (project: string, id: string, text: string) => request<{ ok: boolean }>('POST', '/api/endeavor/message', { project, id, text }),
   startPipe: (project: string, id: string, pipe: string) => request<{ ok: boolean }>('POST', '/api/endeavor/start', { project, id, pipe }),

@@ -6,7 +6,7 @@ Draft, 2026-11-23. The UI still to design before the dummy data comes out and th
 
 ## 0. Notifications
 
-Built 2026-11-23, reviewed and revised 2026-11-25. It's in `src/components/notifications/notifications.tsx`, with the card as `Endeavor mode="notification"`. Sample data (temporary, `src/lib/sample-notifications.ts`): the history starts with six entries from 3 minutes to a day old, and three cards arrive a moment after the app opens. Settings > Notifications > **Send test notifications** sends five more.
+Built 2026-11-23, reviewed and revised 2026-11-25. It's in `src/components/notifications/notifications.tsx`, with the card as `Endeavor mode="notification"`. Since 2026-12-08 they fire from real runs when something waits on you (see the pipeline strip below); the sample data and the test button are gone, and the card's icon says what it waits for (Start, Accept, reply, Retry).
 
 - **Two causes:** a node moving to awaiting action, and a publish procedure finishing ("Shipped", decided 2026-11-27). A card leaves the tray once it's dismissed, clicked through, or its 20 seconds run out.
 - **The card** is the endeavor card with a 1px trim border in place of the progress border, and an X where the status pill goes. It keeps the stage-coloured gradient, with the stage's icon beside the title and a muted breadcrumb above it (project › root › … › parent, cut from the left when long). Clicking anywhere else opens the node.
@@ -21,13 +21,17 @@ Built 2026-11-23, reviewed and revised 2026-11-25. It's in `src/components/notif
 - **Open:**
   - **Ctrl+H opens the history** (decided 2026-12-03; a keybind in Settings > Keybinds), and closes it when it's open, so it's reachable after every card has gone. View history in the hovered tray still works.
   - Should a history entry show that its node has since been handled?
-- **When the logic lands:** fire `notify` when a node's progress moves to awaiting action, with its breadcrumb, call `dismiss` when it leaves, and remove the sample data and the test button.
+- **Wired 2026-12-08** to "waiting on you" from each root's pill. The second cause, a publish finishing, waits for chunk 8.
 
-## The pipeline strip, shown plainly
+## The pipeline strip, the pill and the approval view
 
-Built 2026-12-08 as a stopgap, not for review: chunk 4 of [pipeline-build.md](pipeline-build.md) designs the strip and the pill, and you review that cold. Until then a real node's card shows one small square per pipe (filled, pulsing, ringed, hatched, dashed, red, empty) and its label, in place of the status pill (`src/components/endeavor/pipeline-strip.tsx`). The sidebar shows a dot per root, red when something waits on you, with the pill's words on hover. The card's body has a **Pipeline** disclosure listing each unit a pipe could start on, with its wait and batch. The old pill stays only for sample data (notifications, a new root).
+Built 2026-12-08 (chunk 4 of [pipeline-build.md](pipeline-build.md)), **needs your review cold**: look at it in the app before reading the rest of this section. If it isn't clear on its own, the design in [pipeline.md](conceptual/pipeline.md#where-a-node-is) gets reworked rather than explained.
 
-Also a stopgap from chunk 3, not for review: the full card's actions are **Start <pipe>** (one per manual pipe your press would start there; the one asked for is coloured, a reopen on an approved node is muted), **Accept <pipe>** while a run offers its approval, Stop and Retry. The message box replies to a run waiting on you, declines an offer ("Decline Dialogue: say what to change"), or starts the earliest manual pipe with your words as its first message. An offer's summary shows in a box above the conversation, and each run's conversation on the node shows under its pipe's name when there are several. Finalize is gone. Chunk 4 designs these with the strip and the approval view.
+- **The strip** (`src/components/endeavor/pipeline-strip.tsx`) is on every node card, child card and the full card, in place of the old status pill: one segment per pipe of the root's snapshot, then the one-line label. On the full card, a segment whose run is on another node (or that's paused on one) is a link there. The tree map's chips don't show it yet.
+- **The pill** is at the right of each root in the sidebar, and beside the root's own strip on its full card. With several things waiting, its hover lists them.
+- **Actions** in generic words: **Start <pipe>** (red where your Start is asked for, muted where your press would reopen an approved unit), Stop, Retry. The message box replies, declines, or starts the earliest pipe your press works for, as before.
+- **The approval view** (`src/components/endeavor/approval-view.tsx`) sits in the card's body while a run waits for your Accept: the agent's summary, **What lands** (the commit's diff against the branch's tip when it was offered), **Since <pipe>'s last accepted** (the same files against its previous approval of the unit), then **Accept <pipe>** and **Decline**. Decline puts you in the message box, whose words go to the agent. A root keeps all its nodes in one file, so both diffs show that file, other nodes' changes included.
+- **Notifications** fire when something new waits on you in any root (`src/lib/waiting-notifications.tsx`): a run's question, an offer, a Start asked for, a failed run. What already waits when the app opens doesn't notify, and a node whose waits all clear leaves the tray. The samples and Settings' test button are gone.
 
 ## Pane layout
 

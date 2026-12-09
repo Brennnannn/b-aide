@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { formatDistanceToNowStrict } from 'date-fns'
-import type { EndeavorActivity } from '../status-pill'
+import type { WaitingFor } from '../../../shared/api-types'
 import { useKeybind, useSettings } from '../../lib/settings-context'
 import { playNotificationSound } from '../../lib/notification-sound'
 import { Endeavor } from '../endeavor/endeavor'
@@ -16,7 +16,8 @@ export type EndeavorNotification = {
   /** The node's ID. Notifying for a node already showing replaces its card. */
   id: string
   title: string
-  activity: EndeavorActivity
+  /** What it waits on you for: your Start, Accept, reply, or Retry. */
+  waitingFor: WaitingFor
   /** What it's waiting for, in one sentence ("Claude replied. Your turn in the Dialogue."). */
   summary: string
   /** Where it lives, outermost first: the project, then each ancestor's title down to its parent. */
@@ -30,8 +31,6 @@ type NotificationsContextValue = {
   notify: (notification: EndeavorNotification) => void
   /** Takes a node's card out of the tray, e.g. once you've acted on the node elsewhere. It stays in the history. */
   dismiss: (id: string) => void
-  /** TEMPORARY: puts past notifications straight into the history, for the sample data. */
-  seedHistory: (entries: { notification: EndeavorNotification; at: number }[]) => void
 }
 
 const NotificationsContext = createContext<NotificationsContextValue | null>(null)
@@ -107,11 +106,6 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const markShown = useCallback((key: number) => setToasts((all) => all.map((t) => (t.key === key && t.phase === 'entering' ? { ...t, phase: 'shown' } : t))), [])
   const clearHistory = useCallback(() => setHistory([]), [])
 
-  const seedHistory = useCallback((entries: { notification: EndeavorNotification; at: number }[]) => {
-    const seeded = entries.map(({ notification, at }) => ({ ...notification, key: nextKey++, at }))
-    setHistory((all) => [...all, ...seeded].sort((x, y) => y.at - x.at).slice(0, HISTORY_MAX))
-  }, [])
-
   // Settings, navigate and location change identity; keep `notify` stable for callers' effects
   const latest = useRef({ settings, navigate, dismiss, pathname: location.pathname })
   latest.current = { settings, navigate, dismiss, pathname: location.pathname }
@@ -147,7 +141,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const api = useMemo(() => ({ notify, dismiss, seedHistory }), [notify, dismiss, seedHistory])
+  const api = useMemo(() => ({ notify, dismiss }), [notify, dismiss])
   const tray = useMemo(() => ({ toasts, history, markShown, clearAll, clearHistory }), [toasts, history, markShown, clearAll, clearHistory])
 
   return (
@@ -339,7 +333,7 @@ function TrayCard({ toast, index, paused, expanded, expandedOffset, height, fron
         <Endeavor
           mode="notification"
           title={toast.title}
-          activity={toast.activity}
+          waitingFor={toast.waitingFor}
           summary={toast.summary}
           breadcrumb={toast.breadcrumb}
           link={toast.link}
@@ -396,7 +390,7 @@ function NotificationHistory() {
           <Endeavor
             mode="notification"
             title={entry.title}
-            activity={entry.activity}
+            waitingFor={entry.waitingFor}
             summary={entry.summary}
             breadcrumb={entry.breadcrumb}
             link={entry.link}

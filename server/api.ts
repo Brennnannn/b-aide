@@ -14,6 +14,7 @@ import { noteApiOrigin } from './agents/launch'
 import { nodeAccept, nodeHasPipeRun, nodeMessage, nodeRetry, nodeStart, nodeStop, startFirstPipe } from './pipeline/runner'
 import { buildPlan, hasScopingRun, messageIsFeedback, planBuild, planFeedback, scopingRetry, scopingStop } from './agents/scoping'
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
+import { approvalView } from './pipeline/approval-view'
 import { readCatalog } from './pipeline/catalog'
 import { writeLayout } from './endeavors/store'
 import { emit, streamEvents } from './events'
@@ -112,6 +113,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     case 'GET /api/endeavor': {
       const view = await endeavorView(project(url.searchParams.get('project')), url.searchParams.get('id') ?? '')
       return view ? send(res, 200, view) : send(res, 404, { error: 'No endeavor with that ID.' })
+    }
+
+    case 'GET /api/endeavor/approval': {
+      // The approval view of a run waiting for your Accept on this node, or null
+      return send(res, 200, await approvalView(project(url.searchParams.get('project')), url.searchParams.get('id') ?? ''))
     }
 
     case 'POST /api/endeavor/message':

@@ -1,12 +1,12 @@
 import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeftToLine, ChevronRight, ListChecks, ListStart, X } from 'lucide-react'
+import { ArrowLeftToLine, CheckCheck, ChevronRight, ListChecks, ListStart, MessageSquare, Play, RotateCcw, X } from 'lucide-react'
 import { Card } from '@ui'
-import type { NodeStrip, RunStats } from '../../../shared/api-types'
+import type { NodeStrip, RootPill, RunStats, Segment, WaitingFor } from '../../../shared/api-types'
 import { Actions, type ActionItem } from '../actions'
 import { Circle } from 'lucide-react'
 import { ENDEAVOR_COLORS, PROGRESS_COLORS, StatusPill, describeActivity, type EndeavorActivity, type Progress, activityProgress, activityStyle } from '../status-pill'
-import { PipelineStrip, stripProgress } from './pipeline-strip'
+import { PipelinePill, PipelineStrip, stripProgress } from './pipeline-strip'
 
 /**
  * How much of an endeavor to show:
@@ -25,10 +25,17 @@ type EndeavorProps = {
   title: string
   /** Sample data's pill (the notification tray, a new root). A real node gives `strip` instead. */
   activity?: EndeavorActivity
-  /** A real node's pipeline strip, shown plainly in place of the pill until chunk 4 designs it; `null` when its root has no readable pipeline. */
+  /** A real node's pipeline strip; `null` when its root has no readable pipeline. */
   strip?: NodeStrip | null
   /** Pipe names by ID, for the strip's hover text. */
   pipeNames?: Record<string, string>
+  /** Full only: where pressing a strip's segment goes, when somewhere else (the node its run is on). */
+  stripLink?: (segment: Segment) => string | undefined
+  /** A root's pill, beside its strip: where the whole tree is. `pillActing` while a run goes in it. */
+  pill?: RootPill | null
+  pillActing?: boolean
+  /** Notification only, for a real node: what it waits on you for, which picks its icon. */
+  waitingFor?: WaitingFor
   /**
    * Its progress with its children counted (`rollUpProgress` / `progressWithChildren`), for the
    * outline. Omit to read it from `activity` alone, which is right for a leaf.
@@ -80,6 +87,9 @@ type EndeavorProps = {
   heroId?: string
 }
 
+/** A notification's icon, by what it waits on you for. */
+const WAIT_ICONS: Record<WaitingFor, typeof Circle> = { start: Play, accept: CheckCheck, reply: MessageSquare, retry: RotateCcw }
+
 /** The hero animation's name for an endeavor: a CSS ident, so the ID's dots become dashes. */
 function heroStyle(heroId?: string): CSSProperties {
   return heroId ? ({ viewTransitionName: `endeavor-${heroId.replace(/[^a-zA-Z0-9_-]/g, '-')}` } as CSSProperties) : {}
@@ -104,11 +114,11 @@ function heroStyle(heroId?: string): CSSProperties {
  * ```
  */
 export function Endeavor(props: EndeavorProps) {
-  const { mode, title, activity, strip, pipeNames, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, cost, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
-  const style = activity ? activityStyle(activity) : { color: ENDEAVOR_COLORS.idle, icon: Circle }
+  const { mode, title, activity, strip, pipeNames, stripLink, pill, pillActing, waitingFor, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, cost, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
+  const style = activity ? activityStyle(activity) : waitingFor ? { color: PROGRESS_COLORS['needs-work'], icon: WAIT_ICONS[waitingFor] } : { color: ENDEAVOR_COLORS.idle, icon: Circle }
   const pillColor = style.color
   const progress = givenProgress ?? (activity ? activityProgress(activity) : stripProgress(strip ?? null))
-  const describeIt = (count?: { complete: number; total: number }) => (activity ? describeActivity(activity, progress, count) : strip?.label || 'Not reached')
+  const describeIt = (count?: { complete: number; total: number }) => (activity ? describeActivity(activity, progress, count) : strip?.label || summary || 'Not reached')
   const progressColor = PROGRESS_COLORS[progress]
 
   if (mode === 'chip') return <EndeavorChip title={title} icon={style.icon} iconColor={style.color} description={describeIt(childCount)} progress={progress} />
@@ -147,7 +157,8 @@ export function Endeavor(props: EndeavorProps) {
           </button>
         )}
         <ChildCount count={childCount} />
-        {activity ? <StatusPill activity={activity} /> : <PipelineStrip strip={strip ?? null} names={pipeNames} />}
+        {pill !== undefined && <PipelinePill pill={pill} acting={Boolean(pillActing)} names={pipeNames} />}
+        {activity ? <StatusPill activity={activity} /> : <PipelineStrip strip={strip ?? null} names={pipeNames} size={isActive ? 'md' : 'sm'} link={isActive ? stripLink : undefined} />}
       </div>
     </div>
   )
@@ -309,6 +320,7 @@ export function MessageInput({ onSend, placeholder = 'Message', blocked }: { onS
   return (
     <div className="relative">
       <textarea
+        data-message-input
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
