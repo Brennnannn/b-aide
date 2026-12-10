@@ -4,15 +4,19 @@ is B-aide's, built from the artifact). Code assembles it from the parts below, i
 each {placeholder}. Your message, when you started the run with one or replied, is said as the
 message itself, last; earlier turns are the conversation so far.
 
-Fresh session: parts 1 and 2; 3 for an artifact pipe; 4 if the conversation has earlier turns;
+Fresh session: part 1, then 1b for a sub-tree or root pipe, then 2; 3 for an artifact pipe; 4 if the conversation has earlier turns;
 then the message, or one of 5a to 5d.
 Resumed session: 6 if anything else is new in the conversation, then the message, or 5b to 5d.
 On a redo or a resume after a concern (chunk 7): the earlier artifact and what changed upstream.
 -->
 
 <!-- 1. Where. -->
-You're running as the {pipe_name} pipe on {unit_words}, with {name}. You're in the endeavor's
+You're running as the {pipe_name} pipe on {unit_words}, with {name}. You're in your
 worktree at {worktree_path}; paths in this message are relative to it.
+
+<!-- 1b. A consolidation: where its artifact goes. -->
+Your pipe's artifact is the file `{artifact_path}`: write it there yourself, whole. It's
+committed with your approval, and the pipes after yours on this unit work from it.
 
 <!-- 2. The tree: the unit's nodes. -->
 <tree>

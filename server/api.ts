@@ -11,8 +11,7 @@ import { commitSetupCommand, setUpProject } from './setup-project'
 import type { DraftEntry, LayoutEntry } from '../shared/api-types'
 import { handleAgentRoute } from './agents/sessions'
 import { noteApiOrigin } from './agents/launch'
-import { nodeAccept, nodeHasPipeRun, nodeMessage, nodeOverride, nodeRetry, nodeStart, nodeStep, nodeStop, startFirstPipe } from './pipeline/runner'
-import { buildPlan, hasScopingRun, messageIsFeedback, planBuild, planFeedback, scopingRetry, scopingStop } from './agents/scoping'
+import { nodeAccept, nodeMessage, nodeOverride, nodeRetry, nodeStart, nodeStep, nodeStop, startFirstPipe } from './pipeline/runner'
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
 import { approvalView } from './pipeline/approval-view'
 import { readCatalog } from './pipeline/catalog'
@@ -128,24 +127,18 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     case 'POST /api/endeavor/continue':
     case 'POST /api/endeavor/skip':
     case 'POST /api/endeavor/abort':
-    case 'POST /api/endeavor/override':
-    case 'POST /api/endeavor/plan-build':
-    case 'POST /api/endeavor/build-plan': {
+    case 'POST /api/endeavor/override': {
       const body = await readJson<{ project?: string; id?: string; text?: string; pipe?: string; rule?: string }>(req)
       const dir = project(body.project)
       const id = body.id ?? ''
       const action = url.pathname.split('/').pop()
-      // A node's card is one place: a pipe's run on it, or (until chunk 6) a waiting plan's feedback and its scoping run's Stop and Retry
-      const scoping = hasScopingRun(dir, id) && !(await nodeHasPipeRun(dir, id))
-      if (action === 'message') await (messageIsFeedback(dir, id) ? planFeedback(dir, id, body.text ?? '') : nodeMessage(dir, id, body.text ?? ''))
+      // A node's card is one place: the run on a unit whose top it is, or the Start of a pipe there
+      if (action === 'message') await nodeMessage(dir, id, body.text ?? '')
       else if (action === 'start') await nodeStart(dir, id, body.pipe ?? '')
       else if (action === 'accept') await nodeAccept(dir, id)
-      else if (action === 'retry') await (scoping ? scopingRetry(dir, id) : nodeRetry(dir, id))
+      else if (action === 'retry') await nodeRetry(dir, id)
       else if (action === 'continue' || action === 'skip' || action === 'abort') await nodeStep(dir, id, action)
       else if (action === 'override') await nodeOverride(dir, id, body.rule ?? '', body.text ?? '')
-      else if (action === 'plan-build') await planBuild(dir, id)
-      else if (action === 'build-plan') await buildPlan(dir, id)
-      else if (scoping) scopingStop(dir, id)
       else await nodeStop(dir, id)
       return send(res, 200, { ok: true })
     }

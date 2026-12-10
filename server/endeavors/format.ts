@@ -37,7 +37,8 @@ export const parentOf = (id: string) => {
   return dot < 0 ? null : id.slice(0, dot)
 }
 export const depthOf = (id: string) => id.split('.').length - 1
-export const rootOf = (id: string) => id.split('.')[0]!
+/** A node's or unit's root: a consolidated unit (`<top>@<pipe>`) is its top node's. */
+export const rootOf = (id: string) => id.split('@')[0]!.split('.')[0]!
 
 /** The first sentence of an explanation, for listings (keep it under ~25 words). */
 export function summaryOf(explanation: string) {
@@ -49,6 +50,22 @@ export function summaryOf(explanation: string) {
 export const fileName = (id: string) => `${id}.md`
 /** A run's conversation (planning/pipeline-build.md, Units, artifacts and conversations): `<unit>.<pipe id>.dialogue.md`. */
 export const conversationFileName = (unit: string, pipe: string) => `${unit}.${pipe}.dialogue.md`
+/** A consolidation's artifact (planning/pipeline-build.md, Units, artifacts and conversations): `<top node id>.<pipe id>.md` beside the top node's file. */
+export const artifactFileName = (unit: string) => {
+  const [top, pipe] = unit.split('@')
+  return `${top}.${pipe}.md`
+}
+/**
+ * Whether a file in a root's folder holds nodes: not a conversation, and not a consolidation's
+ * artifact. A node file is `<root>.md` or `<id>.md` whose last segment is a child's 5 hex
+ * characters; an artifact's last segment is a pipe ID. (A pipe whose ID is 5 hex characters
+ * would read as a node file.)
+ */
+export function isNodeFile(file: string): boolean {
+  if (!file.endsWith('.md') || file.endsWith('.dialogue.md')) return false
+  const segments = file.slice(0, -3).split('.')
+  return segments.length === 1 || /^[0-9a-f]{5}$/.test(segments[segments.length - 1]!)
+}
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*$/
 const ID_TAG = /\s*\{#([a-z0-9][a-z0-9.-]*)\}\s*$/
@@ -107,7 +124,7 @@ export function parseTree(rootId: string, files: Record<string, string>): { tree
   const order = new Map<string, string[]>()
 
   for (const [file, text] of Object.entries(files)) {
-    if (!file.endsWith('.md') || file.endsWith('.dialogue.md') || file.endsWith('.build.md')) continue
+    if (!isNodeFile(file)) continue
     const { meta, body } = splitFrontmatter(text)
     let lastEndeavor: string | undefined
     for (const block of blocks(body)) {
@@ -291,5 +308,5 @@ export function renderTree(tree: Tree, layout: Layout): Record<string, string> {
 
 /** The current layout read back from a root's file names. */
 export function layoutFromFiles(files: string[]): Layout {
-  return new Set(files.filter((f) => f.endsWith('.md') && !f.endsWith('.dialogue.md') && !f.endsWith('.build.md')).map((f) => f.slice(0, -3)))
+  return new Set(files.filter(isNodeFile).map((f) => f.slice(0, -3)))
 }

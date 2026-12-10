@@ -3,7 +3,9 @@ import path from 'node:path'
 import { unitTop } from '../../shared/node-state'
 import { commitMessage, commitTree, git, gitMaybe, revParse, type FileChange } from '../git'
 import { readState, runKey, updateState, type PipeRunRecord } from '../state'
-import { approvalTrailers } from '../endeavors/states'
+import { isNodeFile } from '../endeavors/format'
+import { approvalTrailers, readSnapshot } from '../endeavors/states'
+import { afterUnitLanding, removeUnitWorktree, workTree } from './unit-worktree'
 import { conversationPath, endeavorBranch, endeavorWorktree, ENDEAVORS_DIR, loadTree, notePending } from '../endeavors/store'
 
 /**
@@ -48,7 +50,7 @@ export const onLanded = (hook: (dir: string, root: string) => void | Promise<voi
  */
 function runFiles(dir: string, root: string, worktree: string, conversation: string): string[] {
   const folder = `${ENDEAVORS_DIR}/${root}/`
-  return (readState(dir).pending[worktree] ?? []).filter((f) => f.startsWith(folder) && f !== conversation && !f.endsWith('.dialogue.md') && !f.endsWith('.build.md'))
+  return (readState(dir).pending[worktree] ?? []).filter((f) => f.startsWith(folder) && f !== conversation && isNodeFile(path.posix.basename(f)))
 }
 
 const contentOf = (worktree: string, rel: string): string | null => {
@@ -59,11 +61,21 @@ const contentOf = (worktree: string, rel: string): string | null => {
 /** A commit whose tree is its parent's: an approval of an artifact that's already on the branch. */
 const emptyCommit = async (dir: string, parent: string, message: string) => git(dir, ['commit-tree', `${parent}^{tree}`, '-p', parent, '-F', '-'], { input: message })
 
+/** The endeavor branch moved past what a unit's own worktree has merged: merge it in (and run the rules again) before landing. */
+export class TipMovedError extends Error {
+  constructor(unit: string) {
+    super(`The endeavor branch moved since ${unit}'s worktree last took it in.`)
+  }
+}
+
 /**
  * Builds the approval on `tip` from the worktree as it is: the conversation commit, then the
- * approval. Returns the last commit, or `null` when there's nothing to land.
+ * approval. Returns the last commit, or `null` when there's nothing to land. A node-unit run
+ * commits only the node files B-aide wrote for it in the root's shared worktree; a run on a
+ * consolidated unit commits its own worktree's whole tree, squashed (decided 2026-12-09), which
+ * must already hold `tip` unless `preview`.
  */
-async function buildOn(draft: ApprovalDraft, worktree: string, tip: string): Promise<{ last: string | null; approval: string | null }> {
+async function buildOn(draft: ApprovalDraft, worktree: string, tip: string, preview = false): Promise<{ last: string | null; approval: string | null }> {
   const { dir } = draft
   const conversation = conversationPath(dir, draft.unit, draft.pipe.id).rel
   const conversationText = contentOf(worktree, conversation)
@@ -73,16 +85,26 @@ async function buildOn(draft: ApprovalDraft, worktree: string, tip: string): Pro
     const saved = await commitTree(dir, tip, [{ path: conversation, content: conversationText }], commitMessage(`Conversation: ${draft.pipe.name} on ${title}`, { agent: draft.agent }))
     if (saved) parent = saved
   }
+  const message = commitMessage(draft.subject, { body: draft.summary, trailers: [...approvalTrailers(draft.pipe.id, draft.unit, draft.nodes), ...(draft.overrides ?? []).map((o) => `B-aide-Override: ${o.rule} (${o.reason.replace(/\s+/g, ' ').trim()})`)], agent: draft.agent })
+  const close = async () => (conversationText !== null ? await commitTree(dir, parent, [{ path: conversation, content: null }], commitMessage(`Close conversation: ${draft.pipe.name} on ${title}`, { agent: draft.agent })) : null)
+
+  if (draft.unit.includes('@')) {
+    const { tree, head } = await workTree(dir, draft.unit)
+    if (!preview && (await gitMaybe(dir, ['merge-base', '--is-ancestor', tip, head])) === null) throw new TipMovedError(draft.unit)
+    const contentChanged = tree !== (await git(dir, ['rev-parse', `${tip}^{tree}`]))
+    if (!contentChanged && draft.alreadyCurrent) return { last: await close(), approval: null }
+    const approval = await git(dir, ['commit-tree', tree, '-p', parent, '-F', '-'], { input: message })
+    return { last: approval, approval }
+  }
+
   const files = runFiles(dir, draft.root, worktree, conversation)
   const changes: FileChange[] = files.map((f) => ({ path: f, content: contentOf(worktree, f) }))
   if (conversationText !== null) changes.push({ path: conversation, content: null })
   const contentChanged = (await commitTree(dir, tip, files.map((f) => ({ path: f, content: contentOf(worktree, f) })), 'probe')) !== null
   if (!contentChanged && draft.alreadyCurrent) {
     // Unchanged: no approval, so nothing goes stale. Only the conversation is kept and closed
-    const closed = conversationText !== null ? await commitTree(dir, parent, changes, commitMessage(`Close conversation: ${draft.pipe.name} on ${title}`, { agent: draft.agent })) : null
-    return { last: closed, approval: null }
+    return { last: await close(), approval: null }
   }
-  const message = commitMessage(draft.subject, { body: draft.summary, trailers: [...approvalTrailers(draft.pipe.id, draft.unit, draft.nodes), ...(draft.overrides ?? []).map((o) => `B-aide-Override: ${o.rule} (${o.reason.replace(/\s+/g, ' ').trim()})`)], agent: draft.agent })
   const approval = (await commitTree(dir, parent, changes, message)) ?? (await emptyCommit(dir, parent, message))
   return { last: approval, approval }
 }
@@ -94,9 +116,11 @@ async function buildOn(draft: ApprovalDraft, worktree: string, tip: string): Pro
 export async function previewApproval(draft: ApprovalDraft): Promise<{ commit: string | null; base: string }> {
   const worktree = endeavorWorktree(draft.dir, draft.root)
   if (!worktree) throw new Error(`${draft.root} has no endeavor worktree.`)
-  const base = await revParse(draft.dir, endeavorBranch(draft.root))
-  if (!base) throw new Error(`${endeavorBranch(draft.root)} doesn't exist.`)
-  const { approval } = await buildOn(draft, worktree, base)
+  const tip = await revParse(draft.dir, endeavorBranch(draft.root))
+  if (!tip) throw new Error(`${endeavorBranch(draft.root)} doesn't exist.`)
+  // A unit's own worktree shows its work against the tip it last took in
+  const base = draft.unit.includes('@') ? await git(draft.dir, ['merge-base', tip, (await workTree(draft.dir, draft.unit)).head]) : tip
+  const { approval } = await buildOn(draft, worktree, base, true)
   if (approval) await git(draft.dir, ['update-ref', offerRef(draft.pipe.id, draft.unit), approval])
   return { commit: approval, base }
 }
@@ -125,7 +149,8 @@ export async function landApproval(draft: ApprovalDraft): Promise<Landed> {
         if (attempt < 3) continue
         throw new Error(`${branch} kept moving while B-aide landed ${draft.pipe.name}'s approval. Accept again.`)
       }
-      await git(worktree, ['reset', '--quiet'])
+      if (approval && draft.unit.includes('@')) await afterUnitLanding(dir, draft.unit, approval, last)
+      else await git(worktree, ['reset', '--quiet'])
     }
     rmSync(path.join(worktree, conversation), { force: true })
     notePending(dir, worktree, [...files, conversation], false)
@@ -133,9 +158,20 @@ export async function landApproval(draft: ApprovalDraft): Promise<Landed> {
     updateState(dir, (s) => {
       delete s.pipeRuns[runKey(draft.pipe.id, draft.unit)]
     })
+    await dropFinishedUnit(draft)
     for (const hook of landedHooks) void Promise.resolve(hook(dir, root)).catch((error: unknown) => console.error('After a landing', error))
     return { commit: approval, tip: last ?? tip }
   }
+}
+
+/** A consolidated unit's worktree goes once no pipe after this one acts on that unit (the next isn't an artifact pipe). */
+async function dropFinishedUnit(draft: ApprovalDraft) {
+  if (!draft.unit.includes('@')) return
+  const { tree } = await loadTree(draft.dir, draft.root)
+  const { snapshot } = await readSnapshot(draft.dir, draft.root, tree.nodes.get(draft.root)?.pipeline)
+  const pipes = snapshot?.pipes ?? []
+  const next = pipes[pipes.findIndex((p) => p.id === draft.pipe.id) + 1]
+  if (next?.appliesTo !== 'artifact') await removeUnitWorktree(draft.dir, draft.unit)
 }
 
 /** The run record of a pipe on a unit. */

@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 
 /**
- * The little Markdown that Dialogues and Answers use (paragraphs, lists, fenced code, bold,
+ * The little Markdown that Dialogues, Answers and artifacts use (headings, paragraphs, lists, fenced code, bold,
  * italic, inline code, links), rendered without a library. Agents link files by absolute path
  * (planning/language.md, Links to files); those open as `file:` URLs, which the desktop app hands
  * to the OS, so they open in whatever opens that file for you.
@@ -74,6 +74,17 @@ function blocks(text: string): ReactNode[] {
       )
       continue
     }
+    // A heading (a consolidation's artifact has them; Dialogues and Answers don't): a bold line of its own
+    const heading = line.match(/^#{1,6}\s+(.*)$/)
+    if (heading) {
+      out.push(
+        <p key={out.length} className="pt-1 font-semibold">
+          {inline(heading[1]!, String(out.length))}
+        </p>,
+      )
+      i++
+      continue
+    }
     if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
       const ordered = /^\s*\d+\./.test(line)
       const items: string[] = []
@@ -93,7 +104,7 @@ function blocks(text: string): ReactNode[] {
       continue
     }
     const para: string[] = []
-    while (i < lines.length && lines[i]!.trim() && !/^\s*([-*]|\d+\.)\s+/.test(lines[i]!) && !/^\s*(```|~~~)/.test(lines[i]!)) para.push(lines[i++]!)
+    while (i < lines.length && lines[i]!.trim() && !/^\s*([-*]|\d+\.)\s+/.test(lines[i]!) && !/^\s*(```|~~~)/.test(lines[i]!) && !/^#{1,6}\s/.test(lines[i]!)) para.push(lines[i++]!)
     out.push(
       <p key={out.length}>
         {para.map((p, n) => (

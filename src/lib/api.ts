@@ -39,7 +39,7 @@ export const api = {
   endeavor: (project: string, id: string) => request<EndeavorView>('GET', `/api/endeavor?${new URLSearchParams({ project, id })}`),
   /** The approval view of a run waiting for your Accept on this node, or `null`. */
   approval: (project: string, id: string) => request<ApprovalView | null>('GET', `/api/endeavor/approval?${new URLSearchParams({ project, id })}`),
-  /** Your message in the node's Dialogue, or feedback on its waiting plan (queued while its session runs). */
+  /** Your message on the node's card: a reply, a Decline, or the Start of a pipe (queued while a run goes). */
   sendMessage: (project: string, id: string, text: string) => request<{ ok: boolean }>('POST', '/api/endeavor/message', { project, id, text }),
   startPipe: (project: string, id: string, pipe: string) => request<{ ok: boolean }>('POST', '/api/endeavor/start', { project, id, pipe }),
   accept: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/accept', { project, id }),
@@ -48,9 +48,5 @@ export const api = {
   answerStep: (project: string, id: string, answer: 'continue' | 'skip' | 'abort') => request<{ ok: boolean }>('POST', `/api/endeavor/${answer}`, { project, id }),
   override: (project: string, id: string, rule: string, text: string) => request<{ ok: boolean }>('POST', '/api/endeavor/override', { project, id, rule, text }),
   stop: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/stop', { project, id }),
-  /** Plan build: starts the scoping session for the node's subtree (or revises its earlier plan). */
-  planBuild: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/plan-build', { project, id }),
-  /** Build plan: commits the waiting plan and queues its tasks. */
-  buildPlan: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/build-plan', { project, id }),
   pickFolder: () => request<{ dir: string | null }>('POST', '/api/project/pick'),
 }

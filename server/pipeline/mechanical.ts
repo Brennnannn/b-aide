@@ -87,6 +87,8 @@ export type StepContext = {
   pipe: string
   unit: string
   nodes: string[]
+  /** `B_AIDE_ARTIFACT`: the file holding the unit's work, repo-relative (decided 2026-12-09). */
+  artifact?: string
 }
 
 const children = new Map<string, ChildProcess>()
@@ -133,6 +135,7 @@ async function runStep(ctx: StepContext, procedure: RunProcedure, command: strin
     B_AIDE_NODES: ctx.nodes.join('\n'),
     B_AIDE_UNIT: ctx.unit,
     B_AIDE_PIPE: ctx.pipe,
+    ...(ctx.artifact ? { B_AIDE_ARTIFACT: ctx.artifact } : {}),
     ...(ctx.port ? { PORT: String(ctx.port) } : {}),
   }
   return new Promise((resolve) => {

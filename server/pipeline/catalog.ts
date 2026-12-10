@@ -138,15 +138,3 @@ export async function readCatalog(dir: string): Promise<PipelineCatalog> {
   const catalog = { commit, completeBranch: branch, pipelines, pipes, rules, attachments }
   return { ...catalog, problems: checkCatalog(catalog, problems) }
 }
-
-/**
- * What scoping uses from its pipe's file, until chunk 6 ports it onto the pipe runner: the
- * model, effort and turn limit of `pipeId` on `complete`'s tip, or `fallback` when the project
- * has no such agent pipe.
- */
-export async function pipeRunSettings(dir: string, pipeId: string, fallback: { model: string; effort: string; maxTurns: { base: number; perNode: number; cap: number } }) {
-  const catalog = await readCatalog(dir)
-  const pipe = catalog.pipes.find((p) => p.id === pipeId)
-  if (pipe?.kind === 'agent' || pipe?.kind === 'sign-off') return { model: pipe.model, effort: pipe.effort, maxTurns: pipe.maxTurns, catalog }
-  return { ...fallback, catalog }
-}

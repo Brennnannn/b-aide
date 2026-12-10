@@ -6,10 +6,10 @@ import { gitMaybe, lines, showFile } from '../git'
 import { readState } from '../state'
 import { depthOf, parentOf, parseTree, rootOf, summaryOf } from '../endeavors/format'
 import { rootPipeline } from '../endeavors/states'
-import { appendTurn, conversationPath, endeavorBranch, endeavorWorktree, readRootFiles, writeTree, yourName } from '../endeavors/store'
+import { appendTurn, artifactPath, conversationPath, endeavorBranch, readRootFiles, unitWorktree, writeTree, yourName } from '../endeavors/store'
 import { agentName, ToolError, type LiveSession, type ToolDef } from '../agents/sessions'
 import { checkFields, cleanIds, dependsProblems, fail, headingsToBold, nodeOrError, randomSegment, wordCount } from '../agents/tool-checks'
-import { failedExit, nodeOfferProblems, passOffer, runExit, type ExitRun } from './exit'
+import { nodeOfferProblems, offerThrough, type ExitRun } from './exit'
 
 /**
  * B-aide's tools for an agent pipe (planning/pipeline-build.md, Agent tools). Every agent pipe
@@ -19,7 +19,7 @@ import { failedExit, nodeOfferProblems, passOffer, runExit, type ExitRun } from 
  */
 
 /** What a run's tools need beyond the session: its pipe's place and settings in the root's snapshot. */
-export type PipeRunSettings = { snapshot: PipelineSnapshot; approves: Approves; nodePipe: boolean }
+export type PipeRunSettings = { snapshot: PipelineSnapshot; approves: Approves; nodePipe: boolean; consolidated: boolean }
 
 const ID = { type: 'string', description: 'The node’s ID, e.g. checkout.4f1a2.b7d05.' }
 const DEPENDS = { type: 'array', items: { type: 'string' }, description: 'IDs of nodes that must be built before this one. Replaces the node’s current list; pass [] to clear it. Leave out to keep it.' }
@@ -74,13 +74,44 @@ const closedTurn = (s: LiveSession) => {
   if (s.turn.escalated) throw new ToolError('Your rules’ failures went to the user this turn. Write them your turn with reply, then end your turn.')
 }
 
-/** The run as its exit needs it. */
-function exitRun(s: LiveSession): ExitRun {
+/** The run as its exit needs it: in its unit's worktree (a consolidated unit's own, or the root's). */
+async function exitRun(s: LiveSession): Promise<ExitRun> {
   const pipe = pipeOf(s)
   const root = rootOf(pipe.unit)
-  const worktree = endeavorWorktree(s.dir, root)
-  if (!worktree) throw new ToolError(`${root} has no endeavor worktree.`)
-  return { dir: s.dir, root, worktree, port: readState(s.dir).worktrees[root]?.port, pipe: { id: pipe.id, name: pipe.name }, unit: pipe.unit, nodes: pipe.nodes }
+  const worktree = unitWorktree(s.dir, pipe.unit)
+  if (!worktree) throw new ToolError(`${pipe.unit} has no worktree.`)
+  const port = readState(s.dir).worktrees[pipe.unit.includes('@') ? pipe.unit : root]?.port
+  return { dir: s.dir, root, worktree, port, pipe: { id: pipe.id, name: pipe.name }, unit: pipe.unit, nodes: pipe.nodes, artifact: await artifactPath(s.dir, pipe.unit) }
+}
+
+/**
+ * A consolidated unit as one tree, for its first message (planning/conceptual/pipeline.md, The
+ * first message is B-aide's: today's scoping case file, for every pipe): every node under the top
+ * with its Answer in full and its dependencies inline, those outside `batch` marked as context,
+ * then the top's ancestors' explanations.
+ */
+export async function unitTreeText(dir: string, top: string, batch: string[]): Promise<string> {
+  const root = rootOf(top)
+  const { tree } = parseTree(root, await readRootFiles(dir, root))
+  const out: string[] = []
+  const walk = (id: string, depth: number) => {
+    const node = tree.nodes.get(id)
+    if (!node) return
+    const mark = batch.includes(id) ? '' : ' (context: already past this pipe)'
+    out.push(`${'#'.repeat(Math.min(6, depth))} ${node.title} {#${id}}${mark}`)
+    if (node.explanation.trim()) out.push(node.explanation.trim())
+    if (node.dependsOn.length) out.push(`Depends on: ${node.dependsOn.map((d) => `[${tree.nodes.get(d)?.title ?? d}](${d})`).join(', ')}`)
+    if (node.answer !== null) out.push(`**Answer:**\n\n${node.answer.trim() || '(empty)'}`)
+    for (const child of node.children) walk(child, depth + 1)
+  }
+  walk(top, 1)
+  const ancestors: string[] = []
+  for (let at = parentOf(top); at; at = parentOf(at)) {
+    const a = tree.nodes.get(at)
+    if (a) ancestors.push(`## ${a.title} {#${at}}\n${a.explanation.trim()}`)
+  }
+  if (ancestors.length) out.push(`Ancestors, nearest first:\n\n${ancestors.join('\n\n')}`)
+  return out.join('\n\n')
 }
 
 function commonTools(settings: PipeRunSettings): ToolDef[] {
@@ -141,21 +172,19 @@ function commonTools(settings: PipeRunSettings): ToolDef[] {
         const summary = headingsToBold(String(args.summary))
         if (!summary) throw new ToolError('summary is empty. Say what you did.')
         if (settings.nodePipe) fail('Nothing was offered; ', await nodeOfferProblems(s.dir, pipe.unit))
-        // The pipe's mechanical rules, read now from complete's tip: their failures are this call's result
-        const run = exitRun(s)
-        const outcome = await runExit(run, summary)
-        if (outcome.kind === 'confirm') {
+        // A unit's own worktree takes the endeavor tip in; then the pipe's mechanical rules, read now from complete's tip: a conflict or their failures are this call's result
+        const result = await offerThrough(await exitRun(s), summary, agentName(sessionModel(s)), settings.approves, settings.nodePipe, await yourName(s.dir))
+        if (result.kind === 'conflict') return result.text
+        if (result.kind === 'confirm') {
           s.turn.offered = 'confirm'
-          return `Your offer waits at a confirm step of ${outcome.rule} for the user: “${outcome.text}”. End your turn. If they Continue and every rule passes, your offer goes through; a failure, or their Abort, comes back to you as your next message.`
+          return `Your offer waits at a confirm step of ${result.rule} for the user: “${result.text}”. End your turn. If they Continue and every rule passes, your offer goes through; a failure, or their Abort, comes back to you as your next message.`
         }
-        if (outcome.kind === 'failed') {
-          const failed = await failedExit(run, outcome.failures, await yourName(s.dir))
-          if (failed.escalated) s.turn.escalated = true
-          return failed.text
+        if (result.kind === 'failed') {
+          if (result.escalated) s.turn.escalated = true
+          return result.text
         }
-        const passed = await passOffer(run, summary, agentName(sessionModel(s)), settings.approves, settings.nodePipe)
-        s.turn.offered = passed.landed ? 'landed' : 'waiting'
-        return passed.message
+        s.turn.offered = result.kind
+        return result.message
       },
     },
     {
@@ -208,34 +237,50 @@ function commonTools(settings: PipeRunSettings): ToolDef[] {
   ]
 }
 
+/**
+ * `history`: a node's earlier conversation with a pipe, as it stood when an approval closed it.
+ * Node pipes and consolidated pipes get it (decided 2026-12-08 and 2026-12-09); a consolidated
+ * pipe names which pipe's conversation, the first pipe's by default (how an Answer was reached).
+ */
+function historyTool(settings: PipeRunSettings): ToolDef {
+  const firstPipe = settings.snapshot.pipes[0]!.id
+  return {
+    name: 'history',
+    description:
+      'Returns how a node’s approved work was reached in a pipe: the full conversation as it stood just before an approval closed it. Use it when the reasons behind a decision matter to the one in front of you.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The node.' },
+        pipe: { type: 'string', description: settings.nodePipe ? 'Which pipe’s conversation; this pipe’s by default.' : `Which pipe’s conversation; ${firstPipe} by default.` },
+        back: { type: 'integer', description: 'Which closed conversation: 1 is the most recent, 2 the one before, and so on.', default: 1 },
+      },
+      required: ['id'],
+    },
+    run: async (s, args) => {
+      fail('', checkFields('history', args, { id: 'string', pipe: 'string?', back: 'int?' }))
+      const own = pipeOf(s)
+      const id = args.id as string
+      const { node } = await nodeOrError(s.dir, id)
+      const pipeId = (args.pipe as string | undefined) ?? (settings.nodePipe ? own.id : firstPipe)
+      const pipe = settings.snapshot.pipes.find((p) => p.id === pipeId)
+      if (!pipe) throw new ToolError(`No pipe ${pipeId} in this root’s pipeline. Its pipes: ${settings.snapshot.pipes.map((p) => p.id).join(', ')}.`)
+      const back = (args.back as number | undefined) ?? 1
+      const { rel } = conversationPath(s.dir, id, pipe.id)
+      // An approval deletes the conversation file; its parent is the conversation as it stood
+      const closings = lines(await gitMaybe(s.dir, ['log', '--format=%H%x09%cs%x09%s', '--diff-filter=D', endeavorBranch(rootOf(id)), '--', rel]))
+      if (!closings.length) throw new ToolError(`${id} has never had a ${pipe.name} conversation closed.`)
+      if (back > closings.length) throw new ToolError(`${id} has ${closings.length} closed conversation${closings.length === 1 ? '' : 's'}; back: ${back} is too far.`)
+      const [hash, date, subject] = closings[back - 1]!.split('\t')
+      const text = (await showFile(s.dir, `${hash}^`, rel)) ?? ''
+      return `Conversation ${back} of ${closings.length} with ${pipe.name} on ${node.title} (${id}), closed ${date} by "${subject}":\n\n${text}`
+    },
+  }
+}
+
 function nodeTools(settings: PipeRunSettings): ToolDef[] {
   const firstPipe = settings.snapshot.pipes[0]!.id
   return [
-    {
-      name: 'history',
-      description:
-        'Returns how a node’s approved work was reached in this pipe: the full conversation as it stood just before an approval closed it. Use it when the reasons behind a decision matter to the one in front of you.',
-      inputSchema: {
-        type: 'object',
-        properties: { id: { type: 'string', description: 'The node.' }, back: { type: 'integer', description: 'Which closed conversation: 1 is the most recent, 2 the one before, and so on.', default: 1 } },
-        required: ['id'],
-      },
-      run: async (s, args) => {
-        fail('', checkFields('history', args, { id: 'string', back: 'int?' }))
-        const pipe = pipeOf(s)
-        const id = args.id as string
-        const { node } = await nodeOrError(s.dir, id)
-        const back = (args.back as number | undefined) ?? 1
-        const { rel } = conversationPath(s.dir, id, pipe.id)
-        // An approval deletes the conversation file; its parent is the conversation as it stood
-        const closings = lines(await gitMaybe(s.dir, ['log', '--format=%H%x09%cs%x09%s', '--diff-filter=D', endeavorBranch(rootOf(id)), '--', rel]))
-        if (!closings.length) throw new ToolError(`${id} has never had a ${pipe.name} conversation closed.`)
-        if (back > closings.length) throw new ToolError(`${id} has ${closings.length} closed conversation${closings.length === 1 ? '' : 's'}; back: ${back} is too far.`)
-        const [hash, date, subject] = closings[back - 1]!.split('\t')
-        const text = (await showFile(s.dir, `${hash}^`, rel)) ?? ''
-        return `Conversation ${back} of ${closings.length} with ${pipe.name} on ${node.title} (${id}), closed ${date} by "${subject}":\n\n${text}`
-      },
-    },
     {
       name: 'write_answer',
       description:
@@ -398,5 +443,9 @@ function nodeTools(settings: PipeRunSettings): ToolDef[] {
 }
 
 /** Every tool a run of this pipe gets, by where the pipe sits. */
-export const pipeTools = (settings: PipeRunSettings): ToolDef[] => [...commonTools(settings), ...(settings.nodePipe ? nodeTools(settings) : [])]
+export const pipeTools = (settings: PipeRunSettings): ToolDef[] => [
+  ...commonTools(settings),
+  ...(settings.nodePipe || settings.consolidated ? [historyTool(settings)] : []),
+  ...(settings.nodePipe ? nodeTools(settings) : []),
+]
 

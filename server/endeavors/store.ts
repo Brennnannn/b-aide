@@ -4,7 +4,7 @@ import type { DialogueTurn, LayoutEntry } from '../../shared/api-types'
 import { projectSettings } from '../config'
 import { advance, commitMessage, commitTree, git, gitMaybe, lines, revParse, showFile } from '../git'
 import { readState, updateState } from '../state'
-import { computeLayout, conversationFileName, fileName, layoutFromFiles, parentOf, parseTree, renderTree, rootOf, type Tree } from './format'
+import { artifactFileName, computeLayout, conversationFileName, fileName, fileOf, isNodeFile, layoutFromFiles, parentOf, parseTree, renderTree, rootOf, type Tree } from './format'
 
 /**
  * Where a project's endeavors are and how they're read and written: each root's files under
@@ -33,6 +33,27 @@ const rootFolder = (root: string) => `${ENDEAVORS_DIR}/${root}`
 export function endeavorWorktree(dir: string, root: string): string | null {
   const record = readState(dir).worktrees[root]
   return record && existsSync(record.path) ? record.path : null
+}
+
+/**
+ * The worktree a run works in: a consolidated unit's own (`<top>@<pipe>`, decided 2026-12-09:
+ * one per consolidated unit, shared by the pipes that act on it in turn), else its root's.
+ */
+export function unitWorktree(dir: string, unit: string): string | null {
+  if (!unit.includes('@')) return endeavorWorktree(dir, rootOf(unit))
+  const record = readState(dir).worktrees[unit]
+  return record && existsSync(record.path) ? record.path : null
+}
+
+/**
+ * The file holding a unit's work (`B_AIDE_ARTIFACT`, decided 2026-12-09), repo-relative: a
+ * consolidation's `<top>.<pipe>.md`, or the file a node unit's node is written in.
+ */
+export async function artifactPath(dir: string, unit: string): Promise<string> {
+  const root = rootOf(unit)
+  if (unit.includes('@')) return `${rootFolder(root)}/${artifactFileName(unit)}`
+  const files = await readRootFiles(dir, root)
+  return `${rootFolder(root)}/${fileName(fileOf(layoutFromFiles(Object.keys(files)), unit))}`
 }
 
 /** Every root endeavor: those with an endeavor branch, and those already on `complete`. */
@@ -105,7 +126,7 @@ export function writeTree(dir: string, tree: Tree): string[] {
     changed.push(`${rootFolder(tree.rootId)}/${name}`)
   }
   for (const name of existing) {
-    if (name.endsWith('.dialogue.md') || name.endsWith('.build.md') || name in files) continue
+    if (!isNodeFile(name) || name in files) continue
     rmSync(path.join(folder, name))
     changed.push(`${rootFolder(tree.rootId)}/${name}`)
   }

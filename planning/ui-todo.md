@@ -45,6 +45,16 @@ Built 2026-12-09 (chunk 5 of [pipeline-build.md](pipeline-build.md)), **needs yo
 - **A pipe whose file has errors** (an unknown `kind:`, say) won't start: a press shows the file's errors under the card; an automatic start that fails leaves the run failed with the errors in its body, and Retry tries again.
 - **To try it:** on a scratch project, add a mechanical rule to an agent pipe's `rules:` on `complete` (one whose `run:` exits 1), and a mechanical pipe (`kind: mechanical`, `rules: [...]`) to the root's pipeline snapshot after an artifact pipe. Then offer from the agent pipe (three failures escalate), and let the mechanical pipe start after a landing.
 
+## A consolidated unit on its top node's card
+
+Built 2026-12-09 (chunk 6 of [pipeline-build.md](pipeline-build.md)), **needs your review**. Where it lives was your call (no page of its own: a unit belongs to the node it was started on); the look is a first cut.
+
+- **Start Scope** sits in the action row of the node where the sub-tree's Start is asked for (the topmost node it can start at), red. Pressing it runs Scope on the whole sub-tree; every covered node reads "Scope | Running", then "Scope | Accept".
+- **The top node's card holds the unit's runs**, as it holds any run: the conversation, the message box (Reply, or "Decline Scope: say what to change"), the approval view with **Accept Scope** / Decline, a rule's steps, Stop and Retry. Build's run on the plan is on the same card.
+- **The artifact** (`<id>.scope.md`) shows in the body under the node's own text, headed by the pipe's name, with "not landed yet" while it's only in the unit's worktree (written or offered). The card's Markdown now renders headings as bold lines, since an artifact has them.
+- **A covered node's card** reads its own step ("Build | Running", then "Build | Complete") and adds one line: "Build running: the run is on [Notes app]’s card", linking there.
+- **To try it:** on the scratch project, root notes-app (pipeline Dialogue, Scope, Build, Sign-off). It's at "Build | Complete" now; to see a run again, press **Start Scope** on Notes app (a re-run of an approved unit), or reopen a node's Dialogue and change its Answer, which makes Scope ring again for the stale nodes.
+
 ## Pane layout
 
 `src/components/pane-layout/pane-layout.tsx`, which replaces `WorkPane`. `PaneLayout` takes `left` and `right` and a mode:
@@ -127,6 +137,8 @@ Built 2026-12-03, needs your review. Types in `shared/api-types.ts` (`Procedure`
 
 ## 6. Build plan detail
 
+**Retired 2026-12-09** (chunk 6 of [pipeline-build.md](pipeline-build.md)): Scope's plan is one Build session's brief, and its runs sit on the top node's card (see A consolidated unit on its top node's card above). `build-plan.tsx`, `review-log.tsx` and their types are gone; what's below is in git history for when per-run logs and suggestions come back (chunks 9 and 11).
+
 Built 2026-12-03, needs your review. [agents.md](agents.md#scoping-session-the-plan-file). The plan is the card's body from the moment it's submitted until the build finishes (`src/components/endeavor/build-plan.tsx`). Types in `shared/api-types.ts` (`BuildPlan`, `PlanTask`, `TaskRun`, `PlanVersion`). (2026-12-03: the sample endeavor and its picker are deleted, so this view shows again once the stage runs for real.)
 
 - **Waiting for Build plan:** what it is (3 tasks, 6 nodes), the **Approach**, the latest revision round open (your feedback, Claude's response, the changes list), the **Order**, then one collapsed row per task. A row's summary works as the file's table row: Task 1 · what it builds · file count · rules. Opening it shows Builds (linked), Files, Rules · tools, After, Goal, Reuse, Done and Other tasks build. Older rounds sit collapsed under **Versions** at the end.
@@ -141,6 +153,8 @@ Built 2026-12-03, needs your review. [agents.md](agents.md#scoping-session-the-p
 - No **Plan build** state in the sample yet (the scoping session running before a plan exists).
 
 ## 7. `suggest_rule` in the review log
+
+**Retired with item 6 on 2026-12-09:** `review-log.tsx` is gone; `RuleSuggestion` and the rule page's samples stay until `suggest_change` (chunks 9 and 11).
 
 Built 2026-12-03, needs your review. Try it on **Building, plan (checks, merged, suggestions)**, task 2 (`review-log.tsx`; sample cases and state in `src/pages/rules/sample-suggestions.ts`).
 

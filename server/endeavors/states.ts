@@ -4,7 +4,6 @@ import { gitMaybe, revParse, showFile } from '../git'
 import { PIPELINES_DIR, PIPES_DIR } from '../pipeline/catalog'
 import { readState, type ProjectState } from '../state'
 import { parentOf, type Tree } from './format'
-import { planId } from './plan'
 import { completeBranch, endeavorBranch } from './store'
 
 /**
@@ -73,7 +72,7 @@ export async function readSnapshot(dir: string, root: string, pipelineId: string
  * The root's runs, from B-aide's state: the pipe runner's `pipeRuns`, with a process's own record
  * (`runs`, same key) deciding running or failed while there is one. A conversation file with no
  * run record is that pipe waiting on your reply on its unit (a seed from a Split, or a concern's
- * reason). Until chunk 6 ports Scope, a scoping plan is read as the run of a pipe with ID `scope`.
+ * reason).
  */
 function runsOf(state: ProjectState, root: string, tree: Tree, files: Record<string, string>, snapshot: PipelineSnapshot): RunState[] {
   const has = (pipe: string) => snapshot.pipes.some((p) => p.id === pipe)
@@ -90,16 +89,6 @@ function runsOf(state: ProjectState, root: string, tree: Tree, files: Record<str
     if (!found || runs.some((r) => r.pipe === found.pipe && r.unit === found.unit)) continue
     runs.push({ pipe: found.pipe, unit: found.unit, nodes: [unitTop(found.unit)], status: 'waiting', waitingFor: 'reply' })
   }
-  if (has('scope'))
-    for (const [target, plan] of Object.entries(state.plans)) {
-      if (!tree.nodes.has(target) || (plan.status !== 'scoping' && plan.status !== 'draft')) continue
-      const unit = `${target}@scope`
-      const nodes = [...tree.nodes.keys()].filter((n) => inRoot(n, target))
-      if (runs.some((r) => r.unit === unit)) continue
-      const live = state.runs[planId(target)]
-      const status = plan.status === 'draft' && !live ? 'waiting' : live?.halt === 'failed' ? 'failed' : 'running'
-      runs.push({ pipe: 'scope', unit, nodes, status, ...(status === 'waiting' ? { waitingFor: 'accept' as const } : {}) })
-    }
   return runs
 }
 

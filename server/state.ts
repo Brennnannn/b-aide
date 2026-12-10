@@ -22,8 +22,8 @@ export type WorktreeRecord = {
  * One agent session (planning/agents.md, Coming back): enough to decide warm, small or fresh,
  * and to resume it with the same system text.
  */
-/** Which agent a session is: a pipe's run, or one of the agents not yet ported onto pipes (scoping until chunk 6 of planning/pipeline-build.md). */
-export type SessionAgent = 'pipe' | 'scoping' | 'build' | 'review' | 'legislator' | 'plumber'
+/** Which agent a session is: a pipe's run, or one of the agents that aren't pipes. */
+export type SessionAgent = 'pipe' | 'review' | 'legislator' | 'plumber'
 
 export type SessionRecord = {
   id: string
@@ -67,32 +67,10 @@ export type LiveRun = {
 }
 
 /**
- * A build plan's runtime state, by the target node's ID (planning/agents.md, Scoping session): the
- * plan file says what the plan is; this says where it stands, which the file never does.
- * - `scoping`: a scoping session owns it (running, or failed and waiting for Retry).
- * - `draft`: submitted, on disk uncommitted, waiting for feedback or Build plan.
- * - `cancelled`: a `reopen` cancelled it; the draft on disk, if any, is the earlier plan the next
- *   Plan build revises.
- * - `approved`: Build plan committed it; its tasks are in `tasks`.
- */
-export type PlanRecord = {
-  status: 'scoping' | 'draft' | 'cancelled' | 'approved'
-  /** Your feedback not yet answered by a submitted round, oldest first. */
-  feedback?: { name: string; text: string }[]
-  /** Code's opener for a revision round with no feedback ("Answers changed: Refund API"). */
-  prompt?: string
-  /** The endeavor branch's commit when the brief now being worked on was assembled. */
-  pendingBase?: string
-  /** Approved: the commit of the plan file. */
-  commit?: string
-}
-
-/**
  * A run of a pipe on a unit, by `runKey(pipe, unit)` (planning/pipeline-build.md, chunk 2): the
  * program state a node's strip adds to its approvals, written by the pipe runner
  * (`server/pipeline/runner.ts`). Its live figures are in `runs` under the same key while a
- * process goes; there a failed run's `halt` wins over `status`. Scoping's runs are still read
- * from `plans` until chunk 6.
+ * process goes; there a failed run's `halt` wins over `status`.
  */
 export type PipeRunRecord = {
   pipe: string
@@ -146,9 +124,6 @@ export type RunProcedure = {
 
 export const runKey = (pipe: string, unit: string) => `${unit}:${pipe}`
 
-/** A task of an approved plan, until the build stage runs it. */
-export type TaskRecord = { id: string; plan: string; root: string; status: 'queued'; queuedAt: string }
-
 export type ProjectState = {
   worktrees: Record<string, WorktreeRecord>
   sessions: Record<string, SessionRecord>
@@ -160,15 +135,11 @@ export type ProjectState = {
   drafts: { id: string; parent: string | null; title: string; publish: string }[]
   /** Files B-aide wrote in a worktree and hasn't committed yet, per worktree path, so hand edits can be told apart. */
   pending: Record<string, string[]>
-  /** Build plans by target node ID. */
-  plans: Record<string, PlanRecord>
-  /** Tasks of approved plans, by task ID. */
-  tasks: Record<string, TaskRecord>
   /** Runs of pipes, by `runKey(pipe, unit)`. */
   pipeRuns: Record<string, PipeRunRecord>
 }
 
-const empty = (): ProjectState => ({ worktrees: {}, sessions: {}, dialogueSessions: {}, runs: {}, drafts: [], pending: {}, plans: {}, tasks: {}, pipeRuns: {} })
+const empty = (): ProjectState => ({ worktrees: {}, sessions: {}, dialogueSessions: {}, runs: {}, drafts: [], pending: {}, pipeRuns: {} })
 
 const cache = new Map<string, ProjectState>()
 

@@ -164,94 +164,6 @@ export type Carried = { kind: 'endeavor' | 'rule change' | 'commit'; title: stri
 export type ShippedOtherwise = { how: 'carried'; root: string; procedure: string; at: string } | { how: 'by-hand'; at: string }
 
 /**
- * A build plan, `<id>.build.md`, as the card shows it (planning/agents.md, Scoping session: the
- * plan file). Code renders the file from `submit_plan` and parses it back; `order` is rendered,
- * never parsed. `versions` are the revision rounds, oldest first.
- */
-export type BuildPlan = {
-  id: string
-  title: string
-  /** The endeavor's summary, copied by code. */
-  goal: string
-  /** The scoping session's one to three sentences on how it split the work. */
-  approach: string
-  /** Which tasks start at once, and what each waiting task waits for and why. */
-  order: string[]
-  tasks: PlanTask[]
-  versions: PlanVersion[]
-}
-
-/** One task's entry. `n` is its ID's number, which continues after a cancelled build (tasks 4 to 6). */
-export type PlanTask = {
-  id: string
-  n: number
-  builds: { id: string; title: string }[]
-  files: string[]
-  rules: string[]
-  /** Derived by code from its rules. */
-  tools: string[]
-  /** Task numbers it comes after, only when the session set it. */
-  after?: number[]
-  goal: string
-  reuse: { path: string; use: string }[]
-  done: string
-  /** Fields the latest round changed, for the "changed" tag: `'added'` for a new task. */
-  changed?: string[]
-  /** Runtime, once Build plan is pressed: where this task's build is. Not in the file. */
-  run?: TaskRun
-}
-
-/**
- * Where a task's build is (B-aide's task state, not the plan file):
- * - `waiting`: not started; `waitingFor` says on what ("task 1", "Ledger entries to be built").
- * - `building`: its session is running, since `startedAt` (ms since the epoch).
- * - `checking`: the review commands at its `submit`.
- * - `merged`: done, in `seconds`.
- * - `failed`: its run failed (Retry); `stopped`: you stopped it (Retry); `escalated`: a rule
- *   failed three times and waits on you (Override or Change rule).
- * Each task's actions are on its own row, not the card's (decided 2026-12-03).
- */
-export type TaskRun = {
-  status: 'waiting' | 'building' | 'checking' | 'merged' | 'failed' | 'stopped' | 'escalated'
-  waitingFor?: string
-  startedAt?: number
-  seconds?: number
-  stats?: RunStats
-  checks?: CheckRun[]
-  failure?: RunFailure
-  /** Escalated: which rule, in a sentence. */
-  escalation?: string
-  /** The task's review log: one round per review session, oldest first. */
-  reviews?: ReviewRound[]
-}
-
-/**
- * One review session on a task (planning/agents.md, Review session): the commit it reviewed and
- * a verdict per selected agent review rule. Code keeps every round, so the log shows a problem
- * being fixed, and where a rule was suggested.
- */
-export type ReviewRound = { commit: string; verdicts: ReviewVerdict[] }
-
-/** `verdict(rule, pass, problems?, suggest_rule?)`, as code records it. */
-export type ReviewVerdict = { rule: string; pass: boolean; problems?: ReviewProblem[]; suggestion?: RuleSuggestion }
-
-export type ReviewProblem = { file: string; line?: number; what: string; fix: string }
-
-/**
- * A review session's `suggest_rule`: change the rule `name` of `type`, or add a new one when
- * `name` is left out. `state` is code's: `open` until you act; `accepted` while the legislator has
- * it (Cancel on the rule page puts it back to `open`); `done` once its change is saved;
- * `declined` when you Dismiss it, kept so the per-rule log shows it.
- */
-export type RuleSuggestion = { id: string; type: 'build' | 'review'; name?: string; proposal: string; state: 'open' | 'accepted' | 'done' | 'declined' }
-
-/**
- * One revision round: what prompted it (your feedback, or a line code writes such as "Answers
- * changed: Refund API"), the session's response, and what changed, computed by code.
- */
-export type PlanVersion = { from: number; to: number; feedback?: string; prompt?: string; response?: string; changes: string[] }
-
-/**
  * One agent's evidence for the Usage view (planning/agents.md, Measuring and tuning), worked out
  * from `~/.b-aide/usage.jsonl` over the runs made with its current settings (since `since`, when
  * they took effect). `before` is the same figures for the settings before those, when there were
@@ -313,19 +225,20 @@ export type RootSummary = { id: string; title: string; summary: string; pill: Ro
 /** A project's sidebar: the layout, its roots, this machine's drafts, and the publish kinds to pick from. */
 export type ProjectEndeavors = { layout: LayoutEntry[]; roots: RootSummary[]; drafts: DraftEntry[]; publishRules: PublishRuleRef[] }
 
+/**
+ * A run's suggested rule change (planning/pipeline-build.md, Agent tools: `suggest_change`): change
+ * the rule `name` of `type`, or add a new one when `name` is left out. `state` is code's: `open`
+ * until you act; `accepted` while the legislator has it; `done` once its change is saved;
+ * `declined` when you Dismiss it. Samples only until chunks 9 and 11.
+ */
+export type RuleSuggestion = { id: string; type: 'build' | 'review'; name?: string; proposal: string; state: 'open' | 'accepted' | 'done' | 'declined' }
+
 /** A node in the tree map or a child card. */
 /** `strip` is `null` when the root has no readable pipeline. */
 export type NodeSummary = { id: string; parentId: string | null; title: string; summary: string; strip: NodeStrip | null }
 
 /** A failed or halted run's last word, for the card. */
 export type RunView = { stats: RunStats; halt?: RunHalt; failure?: RunFailure; agent: string; startedAt: string }
-
-/**
- * What the card offers for scoping (planning/agents.md, Before it starts): Plan build (`revises`
- * when an earlier plan that never finished building is revised rather than started over), Build
- * plan on a waiting plan, or why Plan build isn't available, which the card shows instead.
- */
-export type PlanAction = { kind: 'plan-build'; revises: boolean } | { kind: 'build-plan' } | { kind: 'blocked'; reason: string }
 
 /** A pipe's run on a unit, as the card shows it; `offer` while it waits for your Accept. */
 export type PipeRunView = {
@@ -400,8 +313,12 @@ export type EndeavorView = {
   publish?: string
   /** The root's endeavor worktree, for the terminal and file links. */
   worktree: { path: string; port: number } | null
-  /** Its build plan, while it's scoped, waits for Build plan, or builds; `null` when there's none. */
-  plan: BuildPlan | null
-  /** Plan build, Build plan, or why not; `null` when there's nothing to say (it's in Dialogue, or being scoped). */
-  planAction: PlanAction | null
+  /**
+   * The artifacts of consolidated units started on this node (`<id>.<pipe>.md`, decided
+   * 2026-12-09: a unit belongs to its top node's card): from the unit's own worktree while a pipe
+   * works there, else as landed. `pending` while it isn't on the endeavor branch yet.
+   */
+  artifacts: { pipe: string; pipeName: string; unit: string; text: string; pending: boolean }[]
+  /** A run on this node whose card is another node's: a consolidated unit started higher up. */
+  elsewhere: { pipe: string; pipeName: string; unit: string; top: string; topTitle: string; label: string } | null
 }

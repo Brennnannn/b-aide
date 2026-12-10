@@ -771,6 +771,8 @@ With the strip, the text beside it names only the one thing that matters: the fu
 
 **Where it lives:** a consolidation's artifact is filed with the node it was started on, the top of the sub-tree. Scope pressed on Refunds writes its plan next to Refunds' file, as `<id>.build.md` is today. The pipes acting on that plan (Build, Review) are runs of the plan, so the plan's page holds their rows: Stop, Retry, logs, suggestions, as task rows sit in the build plan today.
 
+**No page of its own** (decided 2026-12-09, your call): the plan's page is its top node's card, which shows the unit's runs as it shows any run, and the artifact file rendered. A covered node links there. The unit works in a worktree of its own, whose approvals land on the endeavor branch as squashed commits after the tip is merged in; see chunk 6 of [the build plan](../pipeline-build.md).
+
 **What each node in it shows:** its own strip, from its own approvals. Build's approval is a commit whose trailers name every node it covers, so Refund API, Ledger entries, Refund emails and Refund dialog each go "Build ✓" when it lands. While Build runs, each of those four shows Build pulsing, and pressing the segment opens the plan's page, where the run is.
 
 ### The root's pill

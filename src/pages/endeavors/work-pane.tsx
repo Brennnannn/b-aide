@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import type { DialogueTurn, EndeavorView, ProjectRef } from '../../../shared/api-types'
 import { unitTop } from '../../../shared/node-state'
 import { ApprovalView } from '../../components/endeavor/approval-view'
-import { BuildPlanBody } from '../../components/endeavor/build-plan'
 import { Endeavor } from '../../components/endeavor/endeavor'
 import { EndeavorMapHeader } from '../../components/endeavor/endeavor-map-header'
 import { OverrideDialog } from '../../components/endeavor/override-dialog'
@@ -67,7 +67,8 @@ function Turn({ turn }: { turn: DialogueTurn }) {
 }
 
 /**
- * The card's body: what the node is, its Answer (or its build plan, once it has one), the approval
+ * The card's body: what the node is, its Answer, the artifacts of consolidated units started on it
+ * (Scope's plan), a link to the card holding a run on it that was started higher up, the approval
  * view while a run waits for your Accept, then the conversations of its runs (labelled by pipe
  * when there are several).
  */
@@ -80,12 +81,29 @@ function Body({ view, nodeLink, approval, onStop }: { view: EndeavorView; nodeLi
     <div className="flex flex-col gap-3">
       {view.explanation && !explanationIsOpening && <Markdown text={view.explanation} />}
       {view.dependsOn.length > 0 && <p className="text-sm text-text-muted">Depends on: {view.dependsOn.map((d) => d.title).join(', ')}</p>}
-      {view.plan && <BuildPlanBody plan={view.plan} nodeLink={nodeLink} />}
-      {view.answer !== null && !view.plan && (
+      {view.answer !== null && (
         <div className="flex flex-col gap-1 rounded-lg border border-trim p-3">
           <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">Answer</div>
           <Markdown text={view.answer || '(empty)'} />
         </div>
+      )}
+      {view.artifacts.map((a) => (
+        <div key={a.unit} className="flex flex-col gap-1 rounded-lg border border-trim p-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+            {a.pipeName}
+            {a.pending && <span className="normal-case tracking-normal font-normal"> · not landed yet</span>}
+          </div>
+          <Markdown text={a.text || '(empty)'} />
+        </div>
+      ))}
+      {view.elsewhere && (
+        <p className="text-sm text-text-muted">
+          {view.elsewhere.label}: the run is on{' '}
+          <Link to={nodeLink(view.elsewhere.top)} viewTransition className="underline hover:text-text">
+            {view.elsewhere.topTitle}
+          </Link>
+          ’s card.
+        </p>
       )}
       {approval}
       {view.pipeRun?.problem && (
@@ -107,7 +125,6 @@ function Body({ view, nodeLink, approval, onStop }: { view: EndeavorView; nodeLi
           </div>
         ))}
       {view.run?.halt === 'failed' && view.run.failure && <RunFailureView agent={view.run.agent[0]!.toUpperCase() + view.run.agent.slice(1)} failure={view.run.failure} />}
-      {view.planAction?.kind === 'blocked' && <p className="text-sm text-text-muted">Plan build isn’t available. {view.planAction.reason}</p>}
     </div>
   )
 }
@@ -194,19 +211,11 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
       ? [{ label: 'Retry', color: ringed, onClick: act('Retry', () => api.retry(project.dir, id)) }]
       : pipeRun?.waitingFor === 'accept'
         ? [] // Accept and Decline are the approval view's
-        : view.planAction?.kind === 'build-plan'
-          ? [{ label: 'Build plan', color, onClick: act('Build plan', () => api.buildPlan(project.dir, id)) }]
-          : view.planAction?.kind === 'plan-build'
-            ? [{ label: 'Plan build', color, onClick: act('Plan build', () => api.planBuild(project.dir, id)) }]
-            : pipeRun
-              ? []
-              : starts.map((s) => ({ label: `Start ${pipeName(s.pipe)}`, color: s.waitsOnYou ? ringed : muted, onClick: act(`Start ${pipeName(s.pipe)}`, () => api.startPipe(project.dir, id, s.pipe)) }))
+        : pipeRun
+          ? []
+          : starts.map((s) => ({ label: `Start ${pipeName(s.pipe)}`, color: s.waitsOnYou ? ringed : muted, onClick: act(`Start ${pipeName(s.pipe)}`, () => api.startPipe(project.dir, id, s.pipe)) }))
 
-  // While its plan is scoped or waits for Build plan, the message box takes feedback on the plan
-  const planFeedback = view.run?.agent === 'scoping' || Boolean(view.plan && !view.plan.tasks.some((t) => t.run))
-  const placeholder = planFeedback
-    ? 'Feedback on the plan'
-    : pipeRun?.kind === 'mechanical' || pipeRun?.problem
+  const placeholder = pipeRun?.kind === 'mechanical' || pipeRun?.problem
       ? 'A mechanical pipe takes no messages'
       : pipeRun?.waitingFor === 'continue'
         ? 'Continue or Abort the step first'

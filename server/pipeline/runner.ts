@@ -1,20 +1,21 @@
 import { createHash } from 'node:crypto'
 import type { DialogueTurn } from '../../shared/api-types'
-import { unitTop, type PipeStart } from '../../shared/node-state'
-import { agenticRulesFor, type AgentPipe, type MechanicalPipe } from '../../shared/pipeline'
+import { cardRun, unitTop, type PipeStart } from '../../shared/node-state'
+import { agenticRulesFor, SIGN_OFF, type AgentPipe, type MechanicalPipe } from '../../shared/pipeline'
 import { emit } from '../events'
-import { git, gitMaybe } from '../git'
+import { git, gitMaybe, showFile } from '../git'
 import { readState, runKey, updateState, type PipeRunRecord } from '../state'
 import { parseTree, rootOf, type Tree } from '../endeavors/format'
 import { approvalsOn, rootPipeline, stateBranch } from '../endeavors/states'
-import { appendTurn, endeavorWorktree, readConversation, readRootFiles, yourName } from '../endeavors/store'
+import { appendTurn, artifactPath, endeavorWorktree, readConversation, readRootFiles, unitWorktree, yourName } from '../endeavors/store'
+import { ensureUnitWorktree } from './unit-worktree'
 import { fill, loadPrompt, templateParts } from '../agents/prompts'
 import { agentName, clearRun, isRunning, onQueued, queueMessage, runAgent, stopRun, type AgentJob, type PipeContext } from '../agents/sessions'
-import { landApproval, onLanded, previewApproval } from './approvals'
+import { landApproval, onLanded, previewApproval, TipMovedError } from './approvals'
 import { readCatalog } from './catalog'
-import { approvalDraft, failedExit, passOffer, stepContext, unitBase, type ExitRun } from './exit'
+import { approvalDraft, failedExit, offerThrough, passOffer, stepContext, unitBase, type ExitRun, type OfferResult } from './exit'
 import { advance, markAbortedAtConfirm, markContinue, markRetry, markSkip, mechanicalRulesFor, planProcedure, stepsGoing, stopStep } from './mechanical'
-import { pipeBreadcrumb, pipeTools } from './tools'
+import { pipeBreadcrumb, pipeTools, unitTreeText } from './tools'
 
 /**
  * The agent-pipe runner (planning/pipeline-build.md, chunk 3): any agent pipe of a root's
@@ -30,14 +31,28 @@ import { pipeBreadcrumb, pipeTools } from './tools'
  * name order; a `confirm` step waits for your Continue or Abort, and a failed step for your Retry
  * step, Skip step or Abort. An agent pipe's offer runs its mechanical rules first (`exit.ts`).
  *
- * Runs here: pipes that apply to a node, and artifact pipes on a node's artifact. Sub-tree and
- * root pipes come with chunk 6, Sign-off with chunk 8.
+ * Runs here: pipes that apply to a node, sub-tree and root pipes (consolidations, chunk 6), and
+ * artifact pipes on either's artifact. A consolidated unit (`<top>@<pipe>`) works in a worktree
+ * of its own (`unit-worktree.ts`). Sign-off comes with chunk 8.
  */
 
 type Trigger = { kind: 'start'; message: boolean } | { kind: 'reply' } | { kind: 'declined' } | { kind: 'retry' } | { kind: 'exit-failed'; text: string }
 
 /** A pipe's run as code needs it: the pipe's file, its place in the snapshot, the unit, and where it works. */
-type RunContext = { dir: string; root: string; pipe: AgentPipe | MechanicalPipe; context: PipeContext; settings: Parameters<typeof pipeTools>[0]; index: number; worktree: string; tree: Tree; start: PipeStart | undefined }
+type RunContext = {
+  dir: string
+  root: string
+  pipe: AgentPipe | MechanicalPipe
+  context: PipeContext
+  settings: Parameters<typeof pipeTools>[0]
+  index: number
+  /** Where it works: a consolidated unit's own worktree, else the root's. */
+  worktree: string
+  /** `B_AIDE_ARTIFACT`: the file holding the unit's work. */
+  artifact: string
+  tree: Tree
+  start: PipeStart | undefined
+}
 
 async function runContext(dir: string, pipeId: string, unit: string, starting = false): Promise<RunContext> {
   const root = rootOf(unit)
@@ -55,21 +70,25 @@ async function runContext(dir: string, pipeId: string, unit: string, starting = 
   const errors = catalog.problems.filter((p) => p.level === 'error' && p.place.kind === 'pipe' && p.place.id === pipeId)
   if (errors.length && starting) throw new Error(`b-aide/pipes/${pipeId}/pipe.md has ${errors.length === 1 ? 'an error' : `${errors.length} errors`}, so ${step.name} can't run: ${errors.map((e) => e.message).join(' ')}`)
   if (pipe.kind === 'sign-off') throw new Error(`${step.name} is Sign-off; B-aide can't run it yet.`)
-  if (step.appliesTo !== 'node' && step.appliesTo !== 'artifact') throw new Error(`${step.name} applies to a ${step.appliesTo}; B-aide can't run consolidations yet.`)
-  if (unit.includes('@')) throw new Error(`${step.name} runs on ${unit}, a consolidation's artifact; B-aide can't run on those yet.`)
   if (!tree.nodes.has(unitTop(unit))) throw new Error(`No node ${unitTop(unit)}.`)
-  const worktree = endeavorWorktree(dir, root)
-  if (!worktree) throw new Error(`${root} has no endeavor worktree.`)
+  if (!endeavorWorktree(dir, root)) throw new Error(`${root} has no endeavor worktree.`)
+  // A consolidated unit works in a worktree of its own, forked at its first run (decided 2026-12-09)
+  const worktree = unit.includes('@') ? (starting ? await ensureUnitWorktree(dir, unit) : unitWorktree(dir, unit)) : endeavorWorktree(dir, root)
+  if (!worktree) throw new Error(`${unit} has no worktree.`)
+  const start = pipeline.state?.starts.find((s) => s.pipe === pipeId && s.unit === unit)
+  // The nodes it covers: the run's own once it has one, else its batch (or the whole unit, pressed again on a unit it approved)
+  const nodes = readState(dir).pipeRuns[runKey(pipeId, unit)]?.nodes ?? (start?.batch.length ? start.batch : (start?.nodes ?? [unitTop(unit)]))
   return {
     dir,
     root,
     pipe,
-    context: { id: pipe.id, name: step.name, unit, nodes: [unitTop(unit)] },
-    settings: { snapshot: pipeline.snapshot, approves: step.approves, nodePipe: step.appliesTo === 'node' },
+    context: { id: pipe.id, name: step.name, unit, nodes },
+    settings: { snapshot: pipeline.snapshot, approves: step.approves, nodePipe: step.appliesTo === 'node', consolidated: unit.includes('@') },
     index,
     worktree,
+    artifact: await artifactPath(dir, unit),
     tree,
-    start: pipeline.state?.starts.find((s) => s.pipe === pipeId && s.unit === unit),
+    start,
   }
 }
 
@@ -88,11 +107,16 @@ async function incomingArtifact(ctx: RunContext): Promise<string | null> {
   const body = (await gitMaybe(ctx.dir, ['log', '-1', '--format=%b', approval.commit])) ?? ''
   const manifest = body.split(/^B-aide-Pipe: /m)[0]!.trim()
   const changed = (await git(ctx.dir, ['show', '--name-only', '--format=', approval.commit])).trim()
+  // A consolidation's artifact is pasted in full: it's the brief this run works from
+  const file = ctx.context.unit.includes('@') ? await showFile(ctx.dir, approval.commit, ctx.artifact) : null
   return [
     `${previous.name} approved this unit in commit ${approval.commit.slice(0, 7)} (see \`git show ${approval.commit.slice(0, 7)}\`).`,
     `Its manifest:\n\n${manifest || '(none)'}`,
     `Files it changed:\n${changed ? changed.split(/\r?\n/).map((f) => `- ${f}`).join('\n') : '(none)'}`,
-  ].join('\n\n')
+    file !== null ? `${previous.name}'s artifact, \`${ctx.artifact}\`, in full:\n\n${file}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 /** The job for one run of a pipe on a unit: tools, system text, first message, what's new on a resume, and what its end means. */
@@ -131,7 +155,7 @@ async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
     root,
     cwd: ctx.worktree,
     pipe: context,
-    system: [loadPrompt('pipe'), ctx.settings.nodePipe ? loadPrompt('pipe.node') : '', pipe.prompt],
+    system: [loadPrompt('pipe'), ctx.settings.nodePipe ? loadPrompt('pipe.node') : '', ctx.settings.consolidated ? loadPrompt('pipe.unit') : '', pipe.prompt],
     rules: agenticRulesFor(pipe.id, catalog),
     model: pipe.model,
     effort: pipe.effort,
@@ -143,16 +167,23 @@ async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
     fresh: async () => {
       const parts = templateParts('pipe.first-message')
       const artifact = await incomingArtifact(ctx)
+      const step = ctx.settings.snapshot.pipes[ctx.index]!
+      const gathers = step.appliesTo === 'sub-tree' || step.appliesTo === 'root'
       const values = {
         pipe_name: context.name,
         name,
         worktree_path: ctx.worktree,
-        unit_words: ctx.settings.nodePipe ? `the node "${top.title}" (${top.id})` : `${ctx.settings.snapshot.pipes[ctx.index - 1]?.name ?? 'the previous pipe'}'s artifact on "${top.title}" (unit ${context.unit})`,
-        tree: await pipeBreadcrumb(dir, top.id),
+        unit_words: ctx.settings.nodePipe
+          ? `the node "${top.title}" (${top.id})`
+          : gathers
+            ? `the ${step.appliesTo} under "${top.title}" (unit ${context.unit}): ${context.nodes.length} node${context.nodes.length === 1 ? '' : 's'} to work on${ctx.start && ctx.start.context.length ? `, and ${ctx.start.context.length} already past this pipe, as context` : ''}`
+            : `${ctx.settings.snapshot.pipes[ctx.index - 1]?.name ?? 'the previous pipe'}'s artifact on "${top.title}" (unit ${context.unit})`,
+        tree: context.unit.includes('@') ? await unitTreeText(dir, top.id, context.nodes) : await pipeBreadcrumb(dir, top.id),
         artifact: artifact ?? '',
+        artifact_path: ctx.artifact,
       }
       const { earlier, yours } = split(readConversation(dir, context.unit, pipe.id))
-      const out = [fill(parts['1'] ?? '', values), fill(parts['2'] ?? '', values)]
+      const out = [fill(parts['1'] ?? '', values), ...(gathers ? [fill(parts['1b'] ?? '', values)] : []), fill(parts['2'] ?? '', values)]
       if (artifact) out.push(fill(parts['3'] ?? '', values))
       if (earlier.length) out.push(fill(parts['4'] ?? '', { ...values, conversation: turnsText(earlier) }))
       out.push(message(parts, yours))
@@ -237,11 +268,24 @@ const exitRunOf = (ctx: RunContext): ExitRun => ({
   dir: ctx.dir,
   root: ctx.root,
   worktree: ctx.worktree,
-  port: readState(ctx.dir).worktrees[ctx.root]?.port,
+  port: readState(ctx.dir).worktrees[ctx.context.unit.includes('@') ? ctx.context.unit : ctx.root]?.port,
   pipe: { id: ctx.pipe.id, name: ctx.context.name },
   unit: ctx.context.unit,
   nodes: ctx.context.nodes,
+  artifact: ctx.artifact,
 })
+
+/** An offer gone through out of the agent's turn (after your Continue, or your Accept once the tip moved): what's refused goes back to the agent. */
+async function afterOffer(ctx: RunContext, result: OfferResult) {
+  if (result.kind === 'confirm') return setRun(ctx, (r) => Object.assign(r, { status: 'waiting', waitingFor: 'continue' }))
+  if (result.kind === 'conflict' || result.kind === 'failed') return launch(ctx, { kind: 'exit-failed', text: result.text })
+}
+
+const modelOf = (ctx: RunContext) => {
+  const sessionId = readState(ctx.dir).dialogueSessions[`pipe:${runKey(ctx.pipe.id, ctx.context.unit)}`]
+  const model = (sessionId && readState(ctx.dir).sessions[sessionId]?.model) || (ctx.pipe.kind === 'agent' ? ctx.pipe.model : '')
+  return model ? agentName(model) : ''
+}
 
 /**
  * Start: a manual pipe on your press (with an optional message, its conversation's first turn),
@@ -308,8 +352,13 @@ export async function acceptOffer(dir: string, pipeId: string, unit: string) {
   if (record?.status !== 'waiting' || record.waitingFor !== 'accept' || !record.offer) throw new Error('Nothing is waiting for your Accept there.')
   const ctx = await runContext(dir, pipeId, unit)
   const sessionId = readState(dir).dialogueSessions[`pipe:${key}`]
-  const model = (sessionId && readState(dir).sessions[sessionId]?.model) || (ctx.pipe.kind === 'agent' ? ctx.pipe.model : '')
-  await landApproval(await approvalDraft(dir, record, record.offer.summary, model ? agentName(model) : '', ctx.settings.nodePipe))
+  try {
+    await landApproval(await approvalDraft(dir, record, record.offer.summary, modelOf(ctx), ctx.settings.nodePipe))
+  } catch (error) {
+    if (!(error instanceof TipMovedError)) throw error
+    // The endeavor branch moved since the offer: the unit's worktree takes it in and its rules run again; you've accepted, so it lands if they pass
+    await afterOffer(ctx, await offerThrough(exitRunOf(ctx), record.offer.summary, modelOf(ctx), 'automatically', ctx.settings.nodePipe, await yourName(dir)))
+  }
   // The conversation is closed: a later run on this unit starts a new one, and a warm session sees it from the start
   updateState(dir, (s) => {
     const r = sessionId ? s.sessions[sessionId] : undefined
@@ -425,9 +474,9 @@ async function proceed(ctx: RunContext) {
     }
     // An agent pipe's exit, gone on after your Continue or Abort
     if (outcome.kind === 'passed') {
-      const sessionId = readState(ctx.dir).dialogueSessions[`pipe:${runKey(ctx.pipe.id, ctx.context.unit)}`]
-      const model = (sessionId && readState(ctx.dir).sessions[sessionId]?.model) || (ctx.pipe.kind === 'agent' ? ctx.pipe.model : '')
-      await passOffer(run, procedure.summary ?? '', model ? agentName(model) : '', approves, ctx.settings.nodePipe)
+      const passed = await passOffer(run, procedure.summary ?? '', modelOf(ctx), approves, ctx.settings.nodePipe)
+      // The endeavor tip moved into the unit's worktree: its rules run again
+      if (passed.moved) await afterOffer(ctx, await offerThrough(run, procedure.summary ?? '', modelOf(ctx), approves, ctx.settings.nodePipe, await yourName(ctx.dir)))
       return
     }
     const failed = await failedExit(run, outcome.failures, await yourName(ctx.dir))
@@ -506,7 +555,8 @@ export async function autoStart(dir: string, root: string) {
   if (!pipeline.snapshot || !pipeline.state) return
   for (const start of pipeline.state.starts) {
     const step = pipeline.snapshot.pipes.find((p) => p.id === start.pipe)
-    if (!start.startable || step?.starts !== 'automatically' || (step.appliesTo !== 'node' && step.appliesTo !== 'artifact')) continue
+    // Sign-off is built in and runs from chunk 8: until then it doesn't start by itself
+    if (!start.startable || step?.starts !== 'automatically' || step.id === SIGN_OFF) continue
     await startPipe(dir, start.pipe, start.unit, undefined, 'auto').catch((error: unknown) => {
       console.error(`Couldn't start ${start.pipe} on ${start.unit}:`, error)
       couldntStart(dir, start.pipe, start.unit, error)
@@ -538,16 +588,9 @@ async function onNode(dir: string, id: string) {
   const files = await readRootFiles(dir, root)
   const { tree } = parseTree(root, files)
   const pipeline = await rootPipeline(dir, root, tree, files)
-  const segments = pipeline.state?.strips.get(id)?.segments ?? []
-  const order = ['waiting', 'running', 'failed', 'paused'] as const
-  const run = order.map((st) => segments.find((s) => s.state === st && s.unit && !(st === 'waiting' && s.waitingFor === 'start'))).find(Boolean)
+  const run = pipeline.state ? cardRun(pipeline.state, id) : undefined
   const starts = (pipeline.state?.starts ?? []).filter((s) => s.at === id && s.pressable)
   return { run, starts, snapshot: pipeline.snapshot }
-}
-
-/** Whether a pipe run holds this node's card (for the API to route Stop, Retry and messages away from scoping). */
-export async function nodeHasPipeRun(dir: string, id: string) {
-  return Boolean((await onNode(dir, id)).run)
 }
 
 /**

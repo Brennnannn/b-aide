@@ -13,7 +13,7 @@ handed on. What your pipe does is set out after this block.
 
 B-aide starts each run itself, with only the tools your pipe needs. Nobody watches you work:
 only what you pass to B-aide's tools reaches anyone. B-aide's own files under `b-aide/`
-change only through those tools: you pass structured data, and code checks it and writes the
+(other than your pipe's artifact file, when it has one) change only through those tools: you pass structured data, and code checks it and writes the
 files. If something's wrong, the tool's result says what; fix it and call again.
 
 ## Talking with the user

@@ -327,3 +327,32 @@ function stripLabel(segments: Segment[], pipes: SnapshotPipe[], title: (id: stri
   const approved = [...segments].reverse().find((s) => s.state === 'approved')
   return approved ? `${name(approved.pipe)} ✓` : ''
 }
+
+const CARD_ORDER = ['waiting', 'running', 'failed', 'paused'] as const
+const active = (s: Segment, st: (typeof CARD_ORDER)[number]) => s.state === st && Boolean(s.unit) && !(st === 'waiting' && s.waitingFor === 'start')
+
+/**
+ * The run a node's card acts on (decided 2026-12-09): a run whose unit's top is this node, from
+ * any covered node's strip, so a consolidated unit's runs (Scope, then Build on its plan) are on
+ * the card of the node they were started on; what waits on you first, then what's going.
+ */
+export function cardRun(state: PipelineState, id: string): Segment | undefined {
+  const strips = [state.strips.get(id), ...state.strips.values()].filter(Boolean) as NodeStrip[]
+  for (const st of CARD_ORDER) {
+    for (const strip of strips) {
+      const found = strip.segments.find((s) => active(s, st) && unitTop(s.unit!) === id)
+      if (found) return found
+    }
+  }
+  return undefined
+}
+
+/** A run on this node that belongs to another node's card: a consolidated unit started higher up ("Build running on Notes app"). */
+export function runElsewhere(state: PipelineState, id: string): Segment | undefined {
+  const segments = state.strips.get(id)?.segments ?? []
+  for (const st of CARD_ORDER) {
+    const found = segments.find((s) => active(s, st) && unitTop(s.unit!) !== id)
+    if (found) return found
+  }
+  return undefined
+}

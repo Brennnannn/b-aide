@@ -2,11 +2,12 @@ import type { EndeavorView, NodeSummary, PipeRunView, ProjectEndeavors, PublishR
 import { emit } from '../events'
 import { commitMessage, commitTree, gitMaybe, lines, revParse, showFile } from '../git'
 import { conversationOf, rootPipeline } from './states'
-import { planAction, planView, rootNow } from './scope'
-import { planId } from './plan'
 import { readState, runKey, updateState, type LiveRun } from '../state'
 import { fork } from '../worktree'
-import { fileName, parentOf, parseTree, renderFile, summaryOf, type EndNode, type Tree } from './format'
+import { artifactFileName, fileName, parentOf, parseTree, renderFile, summaryOf, type EndNode, type Tree } from './format'
+import { cardRun, consolidatedUnit, runElsewhere, unitTop, type PipelineSnapshot } from '../../shared/node-state'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import {
   completeBranch,
   endeavorBranch,
@@ -18,6 +19,7 @@ import {
   readLayout,
   readRootFiles,
   slugFor,
+  unitWorktree,
   writeLayout,
 } from './store'
 
@@ -96,11 +98,10 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
     summary: summaryOf(n.explanation),
     strip: pipeline.state?.strips.get(n.id) ?? null,
   }))
-  // The run the card acts on: what its strip shows going, waiting on you, failed or paused, earliest pipe first
+  // The run the card acts on: one on a unit whose top is this node (a consolidated unit's too), waiting on you first
   const name = (pipe: string) => pipeline.snapshot?.pipes.find((p) => p.id === pipe)?.name ?? pipe
-  const segments = pipeline.state?.strips.get(id)?.segments ?? []
-  const order = ['waiting', 'running', 'failed', 'paused'] as const
-  const active = order.map((st) => segments.find((s) => s.state === st && s.unit && !(st === 'waiting' && s.waitingFor === 'start'))).find(Boolean)
+  const active = pipeline.state ? cardRun(pipeline.state, id) : undefined
+  const away = pipeline.state ? runElsewhere(pipeline.state, id) : undefined
   let pipeRun: PipeRunView | null = null
   if (active?.unit) {
     const record = state.pipeRuns[runKey(active.pipe, active.unit)]
@@ -120,8 +121,7 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
       ...(record?.problem ? { problem: record.problem } : {}),
     }
   }
-  // A scoping run is kept under the plan's ID, and shown on its target's card
-  const run = pipeRun ? state.runs[runKey(pipeRun.pipe, pipeRun.unit)] : (state.runs[id] ?? state.runs[planId(id)])
+  const run = pipeRun ? state.runs[runKey(pipeRun.pipe, pipeRun.unit)] : undefined
   const has = (pipe: string) => Boolean(pipeline.snapshot?.pipes.some((p) => p.id === pipe))
   const conversations = Object.keys(files)
     .map((file) => ({ file, found: conversationOf(file, tree, has) }))
@@ -151,10 +151,40 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
     queued: run?.queued ?? [],
     ...(id === root && node.publish ? { publish: node.publish } : {}),
     worktree: worktree && endeavorWorktree(dir, root) ? { path: worktree.path, port: worktree.port } : null,
-    // Today's scoping (until chunk 6) only where the root's pipeline has a `scope` pipe
-    plan: has('scope') ? await planView(dir, id, tree) : null,
-    planAction: has('scope') ? await planAction(dir, id, await rootNow(dir, root)) : null,
+    artifacts: await unitArtifacts(dir, id, pipeline.snapshot),
+    elsewhere:
+      away?.unit && pipeline.state
+        ? {
+            pipe: away.pipe,
+            pipeName: name(away.pipe),
+            unit: away.unit,
+            top: unitTop(away.unit),
+            topTitle: tree.nodes.get(unitTop(away.unit))?.title ?? unitTop(away.unit),
+            label: pipeline.state.strips.get(id)?.label ?? '',
+          }
+        : null,
   }
+}
+
+/**
+ * The artifacts of consolidated units started on this node: each sub-tree or root pipe's
+ * `<id>.<pipe>.md`, from the unit's own worktree while one is there (written, or offered, but not
+ * landed), else from the endeavor branch.
+ */
+async function unitArtifacts(dir: string, id: string, snapshot: PipelineSnapshot | null): Promise<EndeavorView['artifacts']> {
+  const root = id.split('.')[0]!
+  const out: EndeavorView['artifacts'] = []
+  for (const pipe of snapshot?.pipes ?? []) {
+    if (pipe.appliesTo !== 'sub-tree' && pipe.appliesTo !== 'root') continue
+    const unit = consolidatedUnit(id, pipe.id)
+    const rel = `${ENDEAVORS_DIR}/${root}/${artifactFileName(unit)}`
+    const own = unitWorktree(dir, unit)
+    const landed = await showFile(dir, endeavorBranch(root), rel)
+    const working = own && existsSync(path.join(own, rel)) ? readFileSync(path.join(own, rel), 'utf8') : null
+    const text = working ?? landed
+    if (text !== null) out.push({ pipe: pipe.id, pipeName: pipe.name, unit, text, pending: working !== null && working !== landed })
+  }
+  return out
 }
 
 /**

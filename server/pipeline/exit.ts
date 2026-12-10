@@ -6,7 +6,8 @@ import { readState, runKey, updateState } from '../state'
 import { parseTree, rootOf } from '../endeavors/format'
 import { approvalsOn, rootPipeline, stateBranch } from '../endeavors/states'
 import { appendTurn, endeavorBranch, loadTree, readRootFiles } from '../endeavors/store'
-import { landApproval, previewApproval, type ApprovalDraft } from './approvals'
+import { landApproval, previewApproval, TipMovedError, type ApprovalDraft } from './approvals'
+import { integrate } from './unit-worktree'
 import { readCatalog } from './catalog'
 import { advance, failureText, mechanicalRulesFor, planProcedure, type Outcome, type RuleFailure, type StepContext } from './mechanical'
 
@@ -27,6 +28,8 @@ export type ExitRun = {
   pipe: { id: string; name: string }
   unit: string
   nodes: string[]
+  /** `B_AIDE_ARTIFACT` for its rules. */
+  artifact?: string
 }
 
 export const stepContext = (run: ExitRun): StepContext => ({
@@ -38,6 +41,7 @@ export const stepContext = (run: ExitRun): StepContext => ({
   pipe: run.pipe.id,
   unit: run.unit,
   nodes: run.nodes,
+  ...(run.artifact ? { artifact: run.artifact } : {}),
 })
 
 /**
@@ -155,11 +159,17 @@ export async function runExit(run: ExitRun, summary: string): Promise<Outcome> {
   return advance(stepContext(run))
 }
 
-/** An offer that passed its rules: it lands at once, or waits for your Accept, as Approves says. Returns what to tell the agent. */
-export async function passOffer(run: ExitRun, summary: string, agent: string, approves: 'you' | 'automatically', nodePipe: boolean): Promise<{ landed: boolean; message: string }> {
+/** An offer that passed its rules: it lands at once, or waits for your Accept, as Approves says. Returns what to tell the agent; `moved` when a unit's worktree must take the endeavor tip in first. */
+export async function passOffer(run: ExitRun, summary: string, agent: string, approves: 'you' | 'automatically', nodePipe: boolean): Promise<{ landed: boolean; moved?: boolean; message: string }> {
   const draft = await approvalDraft(run.dir, { pipe: run.pipe.id, unit: run.unit, nodes: run.nodes }, summary, agent, nodePipe)
   if (approves === 'automatically') {
-    const landed = await landApproval(draft)
+    let landed
+    try {
+      landed = await landApproval(draft)
+    } catch (error) {
+      if (error instanceof TipMovedError) return { landed: false, moved: true, message: error.message }
+      throw error
+    }
     return {
       landed: true,
       message: landed.commit
@@ -186,6 +196,34 @@ export async function passOffer(run: ExitRun, summary: string, agent: string, ap
     landed: false,
     message: 'Offered. The user will Accept it, or Decline with their words, which come back to you as your next message. End your turn.',
   }
+}
+
+/** Where an offer got to: refused by a conflict or a rule, stopped at a confirm step, or through (landed, or waiting for your Accept). */
+export type OfferResult =
+  | { kind: 'conflict'; text: string }
+  | { kind: 'confirm'; rule: string; text: string }
+  | { kind: 'failed'; text: string; escalated: boolean }
+  | { kind: 'landed' | 'waiting'; message: string }
+
+/**
+ * An offer, from the top: a consolidated unit's worktree takes the endeavor tip in (a conflict
+ * goes back to the agent, never counted), the pipe's mechanical rules run there, and an offer
+ * that passes lands or waits for your Accept. If the tip moves before it lands, round again.
+ */
+export async function offerThrough(run: ExitRun, summary: string, agent: string, approves: 'you' | 'automatically', nodePipe: boolean, you: string): Promise<OfferResult> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (run.unit.includes('@')) {
+      const integrated = await integrate(run.dir, run.unit)
+      if (integrated.kind === 'conflict') return { kind: 'conflict', text: integrated.text }
+    }
+    const outcome = await runExit(run, summary)
+    if (outcome.kind === 'confirm') return outcome
+    if (outcome.kind === 'failed') return { kind: 'failed', ...(await failedExit(run, outcome.failures, you)) }
+    const passed = await passOffer(run, summary, agent, approves, nodePipe)
+    if (passed.moved) continue
+    return { kind: passed.landed ? 'landed' : 'waiting', message: passed.message }
+  }
+  throw new Error(`The endeavor branch kept moving while B-aide landed ${run.pipe.name}'s approval. Offer again.`)
 }
 
 /**
