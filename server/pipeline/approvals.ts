@@ -1,12 +1,12 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { unitTop } from '../../shared/node-state'
-import { commitMessage, commitTree, git, gitMaybe, revParse, type FileChange } from '../git'
+import { advance, AdvanceError, commitMessage, commitTree, git, gitMaybe, lines, revParse, type FileChange } from '../git'
 import { readState, runKey, updateState, type PipeRunRecord } from '../state'
 import { isNodeFile } from '../endeavors/format'
-import { approvalTrailers, readSnapshot } from '../endeavors/states'
+import { approvalTrailers, readSnapshot, stateBranch } from '../endeavors/states'
 import { afterUnitLanding, removeUnitWorktree, workTree } from './unit-worktree'
-import { conversationPath, endeavorBranch, endeavorWorktree, ENDEAVORS_DIR, loadTree, notePending } from '../endeavors/store'
+import { completeBranch, conversationPath, endeavorBranch, endeavorWorktree, ENDEAVORS_DIR, loadTree, notePending, unitWorktree } from '../endeavors/store'
 
 /**
  * Approvals as commits (planning/pipeline-build.md, Approvals: commits with trailers;
@@ -39,7 +39,17 @@ export type ApprovalDraft = {
   space?: string
   /** A run on a concern's own input (a fix): its approval names no node, so it makes nothing stale. */
   noNodes?: boolean
+  /** A fix from Sign-off took `complete` in: its approval lands with that commit as a second parent (decided 2026-12-10). */
+  extraParent?: string
+  /** More trailers: `B-aide-Marked:` on a Mark done. */
+  trailers?: string[]
 }
+
+/** Folders only the legislator and the plumber change: an approval after the merge may not touch them (decided 2026-12-10). */
+export const GUARDED = ['b-aide/rules/', 'b-aide/pipes/', 'b-aide/pipelines/']
+
+/** Where a run's files are: the root's endeavor worktree, or after the merge the unit's own (detached at complete). */
+const runWorktree = (draft: Pick<ApprovalDraft, 'dir' | 'root' | 'unit' | 'space'>) => endeavorWorktree(draft.dir, draft.root) ?? unitWorktree(draft.dir, draft.space ?? draft.unit)
 
 /** Landed: the approval commit, or `null` when the artifact was unchanged and made none. */
 export type Landed = { commit: string | null; tip: string }
@@ -47,6 +57,10 @@ export type Landed = { commit: string | null; tip: string }
 const landedHooks: ((dir: string, root: string) => void | Promise<void>)[] = []
 /** Called after every landing, so pipes whose wait is now met can start (the runner registers it). */
 export const onLanded = (hook: (dir: string, root: string) => void | Promise<void>) => landedHooks.push(hook)
+/** Runs the landing hooks: after an approval lands, or Sign-off's merge into `complete`. */
+export const landed = (dir: string, root: string) => {
+  for (const hook of landedHooks) void Promise.resolve(hook(dir, root)).catch((error: unknown) => console.error('After a landing', error))
+}
 
 /**
  * The files a run in the endeavor worktree commits: what B-aide wrote there under the root's
@@ -73,6 +87,17 @@ export class TipMovedError extends Error {
 }
 
 /**
+ * After the merge, commits a step brought into the worktree (a sync back, `git merge origin/prod`)
+ * that B-aide didn't make: the approval keeps them as a second parent, so `complete` holds what
+ * shipped and the next push fast-forwards (planning/agents.md, Publish: a step's commits come back).
+ */
+async function foreignHead(dir: string, draft: ApprovalDraft, tip: string, head: string): Promise<string | null> {
+  if (await revParse(dir, endeavorBranch(draft.root))) return null
+  const authors = lines(await gitMaybe(dir, ['log', '--format=%an', `${tip}..${head}`]))
+  return authors.some((a) => a !== 'B-aide') ? head : null
+}
+
+/**
  * Builds the approval on `tip` from the worktree as it is: the conversation commit, then the
  * approval. Returns the last commit, or `null` when there's nothing to land. A node-unit run
  * commits only the node files B-aide wrote for it in the root's shared worktree; a run on a
@@ -89,7 +114,7 @@ async function buildOn(draft: ApprovalDraft, worktree: string, tip: string, prev
     const saved = await commitTree(dir, tip, [{ path: conversation, content: conversationText }], commitMessage(`Conversation: ${draft.pipe.name} on ${title}`, { agent: draft.agent }))
     if (saved) parent = saved
   }
-  const message = commitMessage(draft.subject, { body: draft.summary, trailers: [...approvalTrailers(draft.pipe.id, draft.unit, draft.noNodes ? [] : draft.nodes), ...(draft.overrides ?? []).map((o) => `B-aide-Override: ${o.rule} (${o.reason.replace(/\s+/g, ' ').trim()})`)], agent: draft.agent })
+  const message = commitMessage(draft.subject, { body: draft.summary, trailers: [...approvalTrailers(draft.pipe.id, draft.unit, draft.noNodes ? [] : draft.nodes), ...(draft.overrides ?? []).map((o) => `B-aide-Override: ${o.rule} (${o.reason.replace(/\s+/g, ' ').trim()})`), ...(draft.trailers ?? [])], agent: draft.agent })
   const close = async () => (conversationText !== null ? await commitTree(dir, parent, [{ path: conversation, content: null }], commitMessage(`Close conversation: ${draft.pipe.name} on ${title}`, { agent: draft.agent })) : null)
 
   if (draft.unit.includes('@')) {
@@ -97,7 +122,12 @@ async function buildOn(draft: ApprovalDraft, worktree: string, tip: string, prev
     if (!preview && (await gitMaybe(dir, ['merge-base', '--is-ancestor', tip, head])) === null) throw new TipMovedError(draft.unit)
     const contentChanged = tree !== (await git(dir, ['rev-parse', `${tip}^{tree}`]))
     if (!contentChanged && draft.alreadyCurrent) return { last: await close(), approval: null }
-    const approval = await git(dir, ['commit-tree', tree, '-p', parent, '-F', '-'], { input: message })
+    const extra = [draft.extraParent, await foreignHead(dir, draft, tip, head)].filter((p): p is string => Boolean(p))
+    if (!preview && !(await revParse(dir, endeavorBranch(draft.root)))) {
+      const touched = lines(await gitMaybe(dir, ['diff', '--name-only', tip, tree, '--', ...GUARDED]))
+      if (touched.length) throw new Error(`${draft.pipe.name}'s work changes ${touched.map((f) => `\`${f}\``).join(', ')}. Rules, pipes and pipelines reach ${await completeBranch(dir)} only through the legislator and the plumber, so it wasn't landed.`)
+    }
+    const approval = await git(dir, ['commit-tree', tree, '-p', parent, ...extra.flatMap((p) => ['-p', p]), '-F', '-'], { input: message })
     return { last: approval, approval }
   }
 
@@ -119,7 +149,7 @@ async function buildOn(draft: ApprovalDraft, worktree: string, tip: string, prev
  * nothing lands without your Accept (decided 2026-12-10).
  */
 export async function changesNothing(draft: ApprovalDraft): Promise<boolean> {
-  const tip = await revParse(draft.dir, endeavorBranch(draft.root))
+  const tip = await revParse(draft.dir, await stateBranch(draft.dir, draft.root))
   if (!tip) return false
   if (draft.unit.includes('@')) return (await workTree(draft.dir, draft.space ?? draft.unit)).tree === (await git(draft.dir, ['rev-parse', `${tip}^{tree}`]))
   const worktree = endeavorWorktree(draft.dir, draft.root)
@@ -133,10 +163,11 @@ export async function changesNothing(draft: ApprovalDraft): Promise<boolean> {
  * under `refs/b-aide/offers/<pipe>/<unit>` so git doesn't collect it.
  */
 export async function previewApproval(draft: ApprovalDraft): Promise<{ commit: string | null; base: string }> {
-  const worktree = endeavorWorktree(draft.dir, draft.root)
-  if (!worktree) throw new Error(`${draft.root} has no endeavor worktree.`)
-  const tip = await revParse(draft.dir, endeavorBranch(draft.root))
-  if (!tip) throw new Error(`${endeavorBranch(draft.root)} doesn't exist.`)
+  const worktree = runWorktree(draft)
+  if (!worktree) throw new Error(`${draft.root} has no worktree for ${draft.unit}.`)
+  const branch = await stateBranch(draft.dir, draft.root)
+  const tip = await revParse(draft.dir, branch)
+  if (!tip) throw new Error(`${branch} doesn't exist.`)
   // A unit's own worktree shows its work against the tip it last took in
   const base = draft.unit.includes('@') ? await git(draft.dir, ['merge-base', tip, (await workTree(draft.dir, draft.space ?? draft.unit)).head]) : tip
   const { approval } = await buildOn(draft, worktree, base, true)
@@ -153,9 +184,11 @@ const offerRef = (pipe: string, unit: string) => `refs/b-aide/offers/${pipe}/${u
  */
 export async function landApproval(draft: ApprovalDraft): Promise<Landed> {
   const { dir, root } = draft
-  const worktree = endeavorWorktree(dir, root)
-  if (!worktree) throw new Error(`${root} has no endeavor worktree.`)
-  const branch = endeavorBranch(root)
+  const worktree = runWorktree(draft)
+  if (!worktree) throw new Error(`${root} has no worktree for ${draft.unit}.`)
+  // The branch the pipe works on: the endeavor branch, or complete after the merge (decided 2026-12-10)
+  const branch = await stateBranch(dir, root)
+  const onComplete = branch === (await completeBranch(dir)) && !(await revParse(dir, endeavorBranch(root)))
   const conversation = conversationPath(dir, draft.unit, draft.pipe.id).rel
   const files = runFiles(dir, root, worktree, conversation)
   for (let attempt = 0; ; attempt++) {
@@ -164,7 +197,7 @@ export async function landApproval(draft: ApprovalDraft): Promise<Landed> {
     const { last, approval } = await buildOn(draft, worktree, tip)
     if (last) {
       // The compare-and-swap: refused if the branch moved since `tip` was read
-      if ((await gitMaybe(dir, ['update-ref', '-m', `b-aide: ${draft.pipe.id} approval`, `refs/heads/${branch}`, last, tip])) === null) {
+      if (!(await swap(dir, branch, tip, last, onComplete, draft.pipe.id))) {
         if (attempt < 3) continue
         throw new Error(`${branch} kept moving while B-aide landed ${draft.pipe.name}'s approval. Accept again.`)
       }
@@ -178,8 +211,24 @@ export async function landApproval(draft: ApprovalDraft): Promise<Landed> {
       delete s.pipeRuns[runKey(draft.pipe.id, draft.unit)]
     })
     await dropFinishedUnit(draft)
-    for (const hook of landedHooks) void Promise.resolve(hook(dir, root)).catch((error: unknown) => console.error('After a landing', error))
+    landed(dir, root)
     return { commit: approval, tip: last ?? tip }
+  }
+}
+
+/**
+ * The compare-and-swap. `complete` is usually checked out in your folder, so it moves by
+ * fast-forwarding that folder (`advance`); an endeavor branch moves by its ref alone, its
+ * worktree's files already matching.
+ */
+async function swap(dir: string, branch: string, old: string, next: string, onComplete: boolean, pipe: string): Promise<boolean> {
+  if (!onComplete) return (await gitMaybe(dir, ['update-ref', '-m', `b-aide: ${pipe} approval`, `refs/heads/${branch}`, next, old])) !== null
+  try {
+    await advance(dir, branch, old, next)
+    return true
+  } catch (error) {
+    if (error instanceof AdvanceError && error.reason === 'moved') return false
+    throw error
   }
 }
 

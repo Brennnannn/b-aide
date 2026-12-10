@@ -169,7 +169,7 @@ export async function advance(ctx: StepContext): Promise<Outcome> {
     for (;;) {
       const procedure = readState(ctx.dir).pipeRuns[ctx.key]?.procedure
       if (!procedure) throw new Error('No mechanical rules are going there.')
-      const atExit = procedure.at === 'exit'
+      const atExit = procedure.at !== 'pipe'
       let next: { r: number; s: number } | null = null
       for (let r = 0; r < procedure.rules.length && !next; r++) {
         const rule = procedure.rules[r]!

@@ -111,9 +111,9 @@ export function projectActions(dir: string) {
       set(dir, { renaming: id })
     },
     /** + Endeavor: a draft in the selected folder. Returns its ID, to open it. */
-    addDraft: (publish: string) => {
+    addDraft: (pipeline: string) => {
       const id = `new-${hex()}`
-      commit(dir, [...entries(), { id, parent: storeFor(dir).state.selected, kind: 'draft', title: '', publish }], { layout: false })
+      commit(dir, [...entries(), { id, parent: storeFor(dir).state.selected, kind: 'draft', title: '', pipeline }], { layout: false })
       return id
     },
     /** Deletes a folder; what was in it moves up to its parent, in its place. */
@@ -129,7 +129,7 @@ export function projectActions(dir: string) {
       commit(dir, [...rest.slice(0, at), ...children, ...rest.slice(at + 1)])
     },
     deleteDraft: (id: string) => commit(dir, entries().filter((e) => e.id !== id), { layout: false }),
-    editDraft: (id: string, edit: Partial<Pick<DraftEntry, 'title' | 'publish'>>) =>
+    editDraft: (id: string, edit: Partial<Pick<DraftEntry, 'title' | 'pipeline'>>) =>
       commit(dir, entries().map((e) => (e.id === id && e.kind === 'draft' ? { ...e, ...edit } : e)), { layout: false }),
     /** Sending a draft's first message creates the root; resolves with its ID. */
     create: async (id: string, message: string) => {

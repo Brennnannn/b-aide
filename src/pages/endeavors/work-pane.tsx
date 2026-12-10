@@ -8,6 +8,7 @@ import { EndeavorMapHeader } from '../../components/endeavor/endeavor-map-header
 import { OverrideDialog } from '../../components/endeavor/override-dialog'
 import { SendBackDialog } from '../../components/endeavor/send-back-dialog'
 import { RuleSteps } from '../../components/endeavor/procedure'
+import { SignOffReportView } from '../../components/endeavor/sign-off'
 import { RunFailureView } from '../../components/endeavor/run-states'
 import { Markdown } from '../../components/markdown'
 import { ExplorerNav } from '../../components/nav/explorer-nav'
@@ -136,12 +137,20 @@ function Body({ view, nodeLink, approval, onStop }: { view: EndeavorView; nodeLi
         </p>
       )}
       {approval}
+      {view.signOff && (
+        <SignOffReportView
+          report={view.signOff}
+          checks={view.pipeRun?.kind === 'sign-off' ? view.pipeRun.procedure : undefined}
+          nodeLink={nodeLink}
+          onStopCheck={onStop}
+        />
+      )}
       {view.pipeRun?.problem && (
         <p className="text-sm text-error">
           {name(view.pipeRun.pipe)} couldn’t start: {view.pipeRun.problem}
         </p>
       )}
-      {view.pipeRun?.procedure && (view.pipeRun.kind === 'mechanical' || view.pipeRun.waitingFor === 'continue') && (
+      {view.pipeRun?.procedure && view.pipeRun.kind !== 'sign-off' && (view.pipeRun.kind === 'mechanical' || view.pipeRun.waitingFor === 'continue') && (
         <RuleSteps rules={view.pipeRun.procedure.rules} notMatched={view.pipeRun.procedure.notMatched} at={view.pipeRun.procedure.at} pipeName={name(view.pipeRun.pipe)} onStop={onStop} />
       )}
       {view.conversations
@@ -214,14 +223,24 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   const pipeLabel = pipeRun ? pipeName(pipeRun.pipe) : ''
   const abortPipe = { label: 'Abort', color: muted, confirm: `Abort ${pipeLabel}? It stops here, and only Start ${pipeLabel} runs it again.`, onClick: step('abort') }
   // A mechanical pipe's steps, an agent pipe's exit at a confirm step, or a rule that escalated (decided 2026-12-09: Continue / Retry on the card)
+  const signOff = pipeRun?.kind === 'sign-off'
+  const decline = { label: 'Decline', color: muted, onClick: () => setSendingBack(true) }
   const stepActions: ActionItem[] | null = !pipeRun
     ? null
+    : signOff && pipeRun.status === 'waiting' && pipeRun.waitingFor === 'accept'
+      ? [{ label: 'Sign off', color: ringed, onClick: act('Sign off', () => api.accept(project.dir, id)) }, decline]
+      : signOff && pipeRun.status === 'waiting' && pipeRun.waitingFor === 'reply'
+        ? [...(pipeRun.escalated ?? []).map((rule) => ({ label: `Override ${rule}`, color: muted, onClick: () => setOverriding(rule) })), { ...decline, color: ringed }]
+        : signOff && pipeRun.status === 'running' && pipeRun.waitingFor !== 'continue'
+          ? [{ label: 'Stop', color: muted, onClick: act('Stop', () => api.stop(project.dir, id)) }]
     : pipeRun.problem
       ? [{ label: 'Retry', color: ringed, onClick: act('Retry', () => api.retry(project.dir, id)) }]
       : pipeRun.waitingFor === 'continue'
         ? [
             { label: 'Continue', color: ringed, onClick: step('continue') },
-            pipeRun.kind === 'mechanical' ? abortPipe : { ...abortPipe, confirm: `Abort this step? Its rule fails, and the failure goes back to ${pipeLabel}.` },
+            pipeRun.kind === 'mechanical'
+              ? abortPipe
+              : { ...abortPipe, confirm: signOff ? 'Abort this step? Its rule fails, and a fix goes back.' : `Abort this step? Its rule fails, and the failure goes back to ${pipeLabel}.` },
           ]
         : pipeRun.kind === 'mechanical' && pipeRun.status === 'running'
           ? [{ label: 'Stop', color: muted, onClick: act('Stop', () => api.stop(project.dir, id)) }]
@@ -244,9 +263,20 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
         ? [] // Accept and Decline are the approval view's
         : pipeRun
           ? []
-          : starts.map((s) => ({ label: `Start ${pipeName(s.pipe)}`, color: s.waitsOnYou ? ringed : muted, onClick: act(`Start ${pipeName(s.pipe)}`, () => api.startPipe(project.dir, id, s.pipe)) }))
+          : [
+              ...starts.map((s) => ({ label: `Start ${pipeName(s.pipe)}`, color: s.waitsOnYou ? ringed : muted, onClick: act(`Start ${pipeName(s.pipe)}`, () => api.startPipe(project.dir, id, s.pipe)) })),
+              // An aborted pipe after the merge: you shipped it by hand (decided 2026-12-10)
+              ...(view.markable ?? []).map((m) => ({
+                label: `Mark ${m.pipeName} done`,
+                color: muted,
+                confirm: `Mark ${m.pipeName} done? None of its steps run: B-aide records that you did it by hand, and it can’t be taken back.`,
+                onClick: act(`Mark ${m.pipeName} done`, () => api.markDone(project.dir, id, m.pipe)),
+              })),
+            ]
 
-  const placeholder = pipeRun?.kind === 'mechanical' || pipeRun?.problem
+  const placeholder = signOff && pipeRun?.status !== 'running'
+    ? 'Sign-off has no agent to read your words: Sign off, or Decline'
+    : pipeRun?.kind === 'mechanical' || pipeRun?.problem
       ? 'A mechanical pipe takes no messages'
       : pipeRun?.waitingFor === 'continue'
         ? 'Continue or Abort the step first'
@@ -260,7 +290,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
           ? `Write to start ${pipeName(messageStart.pipe)}`
           : 'Nothing here takes a message now'
 
-  const approval = pipeRun?.waitingFor === 'accept' && pipeRun.offer && unitTop(pipeRun.unit) === id ? (
+  const approval = pipeRun?.waitingFor === 'accept' && pipeRun.offer && unitTop(pipeRun.unit) === id && !signOff ? (
     <ApprovalView
       project={project.dir}
       id={id}

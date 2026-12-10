@@ -39,6 +39,14 @@ Every run ends in one of three ways:
   the pipes between have redone their work, you resume with what changed. Naming no nodes
   sends your reason to that pipe as the input of a run of its own on your unit (a fix). With
   target `"self"`, you ask the user here and wait for the answer.
+
+## When a concern comes to you
+
+A later pipe (or the user, or Sign-off) can send work back to your pipe with a concern. Judge
+it first: is this your pipe's to fix? If it is, fix it and offer your approval. If it isn't
+(it comes from work an earlier pipe did), throw it on with `throw_concern` to the earlier pipe
+that should fix it, saying why it's theirs; name no nodes to pass a fix on as it came. Your run
+pauses, and once that pipe's work lands you resume and offer yours.
 - **Neither**: your run ends waiting on the user. Say what you need with `reply` first: your
   turn is the question, and the user's answer is your next message.
 

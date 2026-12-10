@@ -1,330 +1,165 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, CircleDashed, FileDiff, GitMerge, Loader2, MessageSquare, ScrollText, ShieldAlert, Square, Wrench, XCircle } from 'lucide-react'
+import { AlertTriangle, FileDiff as FileIcon, GitMerge, Wrench } from 'lucide-react'
 import { Disclosure } from '@ui'
-import type { Carried } from '../../../shared/api-types'
-import { carriedText } from './procedure'
-import { formatElapsed, useNow } from './run-states'
+import type { Carried, FileDiff, ProcedureStep, SignOffReport } from '../../../shared/api-types'
+import { RuleSteps } from './procedure'
 
 /**
- * What the sign-off page shows (planning/agents.md, Publish: the sign-off page). Everything in
- * it is computed by code from git, the rules and the endeavor's files; no agent writes any of it.
+ * Sign-off's report (planning/pipeline-build.md, chunk 8, decided 2026-12-10), the body of the
+ * root's card while Sign-off prepares or waits: generic for any work a pipeline does, and written
+ * by code, never by an agent. What Sign off does first (the merge, the pipes after it, and what
+ * else on `complete` goes out with them), then the tree, what each pipe did, and the changes, all
+ * collapsed; the checks last, never hidden. Sign off is the card's action; Decline sends it back.
  */
-export type SignOff = {
-  /** The root's summary, shown first. */
-  summary: string
-  /** Its publish kind (a publish rule, picked when the root was made) and that rule's steps, which run straight after the merge. */
-  publish: { kind: string; description: string; steps: PublishStep[] }
-  /** Everything on `complete` that no finished procedure has carried yet, which this procedure would ship too. */
-  alsoShips: Carried[]
-  /** Why Sign off can't be pressed right now, in one line; `null` when it can. */
-  blocked: string | null
-  checks: SignOffCheck[]
-  /** What merging `complete` in brought (other sign-offs, rule changes): not this endeavor's, but checked with it. */
-  tangential: { kind: 'sign-off' | 'rule change'; title: string; commit: string }[]
-  /** Tasks with something to look at: edits outside their files, an escalation, or a fix task from preparing. */
-  worthReviewing: SignOffTask[]
-  /** Completed Plans: the design tree, flattened in order, each node with its depth under the root (0). */
-  built: { id: string; title: string; summary: string; depth: number }[]
-  /** Changes under `b-aide/`, listed apart from code. */
-  designFiles: FileChange[]
-  /** Deliverables: the whole change against `complete`, a file at a time. */
-  deliverables: (FileChange & { diff: string })[]
-}
-
-export type PublishStep = { kind: 'run' | 'confirm'; text: string }
-
-export type FileChange = { path: string; added: number; removed: number }
-
-export type SignOffCheck = {
-  rule: string
-  status: 'passed' | 'failed' | 'overridden' | 'running' | 'waiting'
-  /** Finished: how long it took. */
-  seconds?: number
-  /** Running: when it started (ms since the epoch), so its time counts up. */
-  startedAt?: number
-  /** Overridden: where you granted it and why. */
-  override?: { task: string; reason: string }
-  /** Failed or overridden: the last lines of its output. */
-  output?: string
-  /** Failed: the fix task it became. */
-  fixTask?: { id: string; status: 'running' | 'escalated' }
-}
-
-export type SignOffTask = {
-  id: string
-  subject: string
-  /** The task's committed Dialogue. */
-  dialogueLink: string
-  /** A fix task made while preparing sign-off, rather than one from the build plan. */
-  fix?: boolean
-  /** Files it changed outside its `files`. */
-  outside?: string[]
-  /** An escalation and what came of it. */
-  escalation?: { outcome: 'guidance' | 'override' | 'rule change'; note: string }
-}
-
-type SignOffBodyProps = {
-  signOff: SignOff
-  /** Where a node of the design tree links (its Answer is on its page). */
+type SignOffReportViewProps = {
+  report: SignOffReport
+  /** Sign-off's checks as they ran: its mechanical rules' steps. */
+  checks?: { rules: { name: string; steps: ProcedureStep[]; overridden?: string }[]; notMatched: string[] }
   nodeLink: (id: string) => string
-  /** Fix instead, on an overridden failure. */
-  onFixInstead: (rule: string) => void
-  /** Stop on a running check: it fails with its output so far, and becomes a fix task like any failure. */
-  onStopCheck?: (rule: string) => void
+  onStopCheck: () => void
 }
 
-/**
- * The sign-off page, as the body of the root endeavor's card: what pressing Sign off does, then
- * what's worth reviewing, the Completed Plans and the Deliverables, all collapsed, and the checks
- * (with the tangential changes they ran alongside) last, never hidden. Sign off is the card's action and Request fix its message
- * box, so the body holds only what to judge, plus Fix instead on an overridden failure.
- */
-export function SignOffBody({ signOff, nodeLink, onFixInstead, onStopCheck = () => {} }: SignOffBodyProps) {
-  const { deliverables, worthReviewing } = signOff
-  const totals = deliverables.reduce((sum, f) => ({ added: sum.added + f.added, removed: sum.removed + f.removed }), { added: 0, removed: 0 })
-
+export function SignOffReportView({ report, checks, nodeLink, onStopCheck }: SignOffReportViewProps) {
+  const totals = report.changes.reduce((sum, f) => ({ added: sum.added + f.added, removed: sum.removed + f.removed }), { added: 0, removed: 0 })
+  const flagged = report.pipes.some((p) => p.approvals.some((a) => a.fix || a.overrides.length))
   return (
     <div className="flex flex-col gap-5 pb-2">
-      <WhatPressingDoes signOff={signOff} />
-
+      <WhatSignOffDoes report={report} />
+      {report.agentSummary && (
+        <div className="flex flex-col gap-1 rounded-lg border border-trim p-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">Sign-off’s review</div>
+          <p className="whitespace-pre-wrap text-sm">{report.agentSummary}</p>
+        </div>
+      )}
       <div className="flex flex-col gap-2">
-        {worthReviewing.length > 0 && (
-          <Disclosure title={<SectionTitle label="Worth reviewing" count={`${worthReviewing.length}`} flag />}>
-            <ul className="flex flex-col divide-y divide-trim">
-              {worthReviewing.map((task) => (
-                <ReviewRow key={task.id} task={task} />
-              ))}
-            </ul>
-          </Disclosure>
-        )}
-        <Disclosure title={<SectionTitle label="Completed Plans" count={`${signOff.built.length} nodes`} />}>
-          <DesignTree built={signOff.built} designFiles={signOff.designFiles} nodeLink={nodeLink} />
-        </Disclosure>
-        <Disclosure title={<SectionTitle label="Deliverables" count={<ChangeCount added={totals.added} removed={totals.removed} files={deliverables.length} />} />}>
-          <ul className="flex flex-col gap-1">
-            {deliverables.map((file) => (
-              <li key={file.path}>
-                <FileDisclosure file={file} />
+        <Disclosure title={<SectionTitle label="The tree" count={`${report.tree.length} node${report.tree.length === 1 ? '' : 's'}`} />}>
+          <ul className="flex flex-col gap-1.5">
+            {report.tree.map((node) => (
+              <li key={node.id} style={{ paddingLeft: `${node.depth * 1.25}rem` }} className="flex flex-col">
+                <Link to={nodeLink(node.id)} viewTransition className="self-start text-sm font-medium underline-offset-4 hover:underline">
+                  {node.title}
+                </Link>
+                <span className="text-xs text-text-muted">{node.summary}</span>
               </li>
             ))}
           </ul>
         </Disclosure>
+        <Disclosure title={<SectionTitle label="What each pipe did" count={`${report.pipes.reduce((n, p) => n + p.approvals.length, 0)} approvals`} flag={flagged} />}>
+          <div className="flex flex-col gap-3">
+            {report.pipes.map((p) => (
+              <div key={p.pipe} className="flex flex-col gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">{p.name}</span>
+                <ul className="flex flex-col divide-y divide-trim">
+                  {p.approvals.map((a) => (
+                    <li key={a.commit} className="flex flex-col gap-1 py-1.5">
+                      <div className="flex flex-row flex-wrap items-center gap-x-2">
+                        {a.fix && <Wrench className="h-3.5 w-3.5 text-text-muted" aria-label="A fix" />}
+                        <span className="text-sm font-medium">{a.subject}</span>
+                        <code className="ml-auto font-mono text-xs text-text-muted">{a.commit.slice(0, 7)}</code>
+                      </div>
+                      {a.summary && <p className="whitespace-pre-wrap text-xs text-text-muted">{a.summary}</p>}
+                      {a.fix && <Flag>A fix: it names no node, so it made nothing stale.</Flag>}
+                      {a.overrides.map((o) => (
+                        <Flag key={o}>Overridden: {o}</Flag>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Disclosure>
+        <Disclosure title={<SectionTitle label="Changes" count={<ChangeCount added={totals.added} removed={totals.removed} files={report.changes.length} />} />}>
+          <ul className="flex flex-col gap-1">
+            {report.changes.map((file) => (
+              <li key={file.path}>
+                <FileDisclosure file={file} />
+              </li>
+            ))}
+            {report.changes.length === 0 && <li className="text-sm text-text-muted">No changes outside b-aide/.</li>}
+          </ul>
+          {report.designChanges.length > 0 && (
+            <div className="flex flex-col gap-1 pt-3">
+              <span className="text-xs font-medium text-text-muted">The tree’s own files (b-aide/)</span>
+              <ul className="flex flex-col gap-1">
+                {report.designChanges.map((file) => (
+                  <li key={file.path}>
+                    <FileDisclosure file={file} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Disclosure>
       </div>
-
       <div className="flex flex-col gap-2">
-        <Checks checks={signOff.checks} onFixInstead={onFixInstead} onStopCheck={onStopCheck} />
-        <Tangential changes={signOff.tangential} />
+        {report.problems.map((p) => (
+          <Flag key={p}>{p}</Flag>
+        ))}
+        {checks && <RuleSteps rules={checks.rules} notMatched={checks.notMatched} at="sign-off" pipeName="Sign-off" onStop={onStopCheck} />}
+        {report.tangential.length > 0 && (
+          <p className="text-xs text-text-muted">
+            Checked together with what merging complete in brought: {report.tangential.map((t) => `${t.title} (${t.commit.slice(0, 7)})`).join('; ')}.
+          </p>
+        )}
       </div>
     </div>
   )
 }
 
-/** What merging complete in brought, in one line under the checks: not this endeavor's changes, but checked with them. */
-function Tangential({ changes }: { changes: SignOff['tangential'] }) {
-  if (!changes.length) return null
+/** What pressing Sign off does: the merge, then each pipe after it, and what else on complete goes out with them; or why it can't be pressed yet. */
+function WhatSignOffDoes({ report }: { report: SignOffReport }) {
   return (
-    <p className="flex flex-row items-start gap-2 text-xs text-text-muted">
-      <GitMerge className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-      <span>
-        <span className="font-medium">Checked with tangential changes:</span>{' '}
-        {changes.map((c, i) => (
-          <span key={c.commit}>
-            {i > 0 && '; '}
-            {c.kind === 'rule change' && <ScrollText className="mr-0.5 inline h-3 w-3 align-[-1px]" />}
-            {c.title} <code className="font-mono">{c.commit}</code>
-          </span>
-        ))}
-      </span>
-    </p>
-  )
-}
-
-/**
- * 1. The summary, why Sign off is unavailable, then the procedure it starts as one list: the merge
- * into complete (B-aide's, always first), then the kind's steps. Then the also-ships warning.
- */
-function WhatPressingDoes({ signOff }: { signOff: SignOff }) {
-  const { publish, alsoShips, blocked } = signOff
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm">{signOff.summary}</p>
-
-      {blocked && (
-        <p className="flex flex-row items-center gap-2 rounded-md bg-hover-1 px-3 py-2 text-sm">
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-text-muted" />
-          {blocked}
+    <div className="flex flex-col gap-2">
+      {report.summary && <p className="text-sm">{report.summary}</p>}
+      {report.blocked && (
+        <p className="flex flex-row items-center gap-1.5 text-sm text-text-muted">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          {report.blocked}
         </p>
       )}
-
-      <Disclosure
-        title={
-          <span className="font-normal">
-            <span className="font-medium">Sign off</span> publishes as{' '}
-            <span className="font-medium">{publish.kind}</span>
-            <span className="text-text-muted"> · {publish.description}</span>
-          </span>
-        }
-      >
-        <ol className="flex flex-col gap-1 pl-1">
-          <ProcedureStep n={1}>
-            <span className="flex flex-row items-baseline gap-2">
-              <span>Merge into complete</span>
-              <span className="text-xs text-text-muted">B-aide · local</span>
+      <Disclosure title={<SectionTitle label="What Sign off does" count={report.after.length ? `then ${report.after.map((a) => a.name).join(', ')}` : 'the merge, and nothing after'} />}>
+        <ol className="flex flex-col gap-2">
+          <Step n={1}>
+            <span className="flex flex-row items-start gap-1.5">
+              <GitMerge className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" />
+              <span>
+              Merge into complete, one merge commit (B-aide’s){report.prepared ? `, from ${report.prepared.endeavor.slice(0, 7)} on ${report.prepared.complete.slice(0, 7)}` : ''}.</span>
             </span>
-          </ProcedureStep>
-          {publish.steps.map((step, i) => (
-            <ProcedureStep key={i} n={i + 2}>
-              {step.kind === 'run' ? <code className="font-mono text-xs">{step.text}</code> : <span>Confirm: {step.text}</span>}
-            </ProcedureStep>
+          </Step>
+          {report.after.map((a, i) => (
+            <Step key={a.pipe} n={i + 2}>
+              <div className="flex flex-col gap-1">
+                <span>{`${a.name}${a.kind === 'agent' ? ' (an agent)' : ''}, ${a.starts === 'automatically' ? 'straight after' : 'on your Start'}${a.steps.length ? ':' : '.'}`}</span>
+                {a.steps.length > 0 && (
+                  <ul className="flex flex-col gap-0.5 pl-3 font-mono text-xs text-text-muted">
+                    {a.steps.map((st, j) => (
+                      <li key={j}>{st.kind === 'confirm' ? `confirm: ${st.text}` : st.text}</li>
+                    ))}
+                  </ul>
+                )}
+                {a.alsoShips.length > 0 && (
+                  <Flag>
+                    Also goes out with it ({a.lastRun ? `on complete since ${a.name} last finished` : `${a.name} hasn’t finished on this project before`}): {a.alsoShips.map(carriedText).join('; ')}.
+                  </Flag>
+                )}
+              </div>
+            </Step>
           ))}
         </ol>
-        {!publish.steps.length && <p className="text-xs text-text-muted">{publish.kind} has no steps, so nothing ships yet.</p>}
       </Disclosure>
-
-      {alsoShips.length > 0 && (
-        <p className="flex flex-row items-start gap-2 text-sm text-warning">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>
-            <span className="font-medium">Also ships:</span> {alsoShips.map(carriedText).join('; ')}
-          </span>
-        </p>
-      )}
     </div>
   )
 }
 
-function ProcedureStep({ n, children }: { n: number; children: ReactNode }) {
-  return (
-    <li className="flex flex-row items-baseline gap-2 text-sm">
-      <span className="w-4 shrink-0 text-right text-xs text-text-muted">{n}.</span>
-      {children}
-    </li>
-  )
-}
+const carriedText = (c: Carried) => `${c.kind === 'endeavor' ? 'signed off: ' : c.kind === 'rule change' ? 'rule change: ' : ''}${c.title}`
 
-const CHECK_ICONS = {
-  passed: <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />,
-  failed: <XCircle className="h-4 w-4 shrink-0 text-error" />,
-  overridden: <ShieldAlert className="h-4 w-4 shrink-0 text-warning" />,
-  running: <Loader2 className="h-4 w-4 shrink-0 animate-spin text-text-muted" />,
-  waiting: <CircleDashed className="h-4 w-4 shrink-0 text-text-muted" />,
-}
-
-/**
- * 2. Every review command from the clean run. All passed collapses to one line. A running one
- * counts up and has Stop (checks have no time limit, so only you can end one): it fails with its
- * output so far and becomes a fix task, as a failure while preparing does.
- */
-function Checks({ checks, onFixInstead, onStopCheck }: { checks: SignOffCheck[]; onFixInstead: (rule: string) => void; onStopCheck: (rule: string) => void }) {
-  const now = useNow()
-  if (checks.every((c) => c.status === 'passed')) {
-    return (
-      <p className="flex flex-row items-center gap-2 text-sm">
-        {CHECK_ICONS.passed}
-        All {checks.length} checks passed on the merged result
-      </p>
-    )
-  }
+function Step({ n, children }: { n: number; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <h3 className="text-sm font-medium">Checks</h3>
-      <ul className="flex flex-col gap-1.5">
-        {checks.map((check) => (
-          <li key={check.rule} className="flex flex-col gap-1.5">
-            <div className="flex flex-row items-center gap-2 text-sm">
-              {CHECK_ICONS[check.status]}
-              <span className="font-mono text-xs">{check.rule}</span>
-              <span className="ml-auto text-xs text-text-muted tabular-nums">
-                {check.status === 'waiting'
-                  ? 'waiting'
-                  : check.status === 'running' && check.startedAt !== undefined
-                    ? formatElapsed((now - check.startedAt) / 1000)
-                    : check.seconds !== undefined && formatElapsed(check.seconds)}
-              </span>
-              {check.status === 'running' && (
-                <button
-                  type="button"
-                  onClick={() => onStopCheck(check.rule)}
-                  title={`Stop ${check.rule}: it fails with its output so far and becomes a fix task`}
-                  className="flex flex-row items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-text-muted hover:bg-hover-1 hover:text-text transition-colors"
-                >
-                  <Square className="h-3 w-3" />
-                  Stop
-                </button>
-              )}
-            </div>
-            {check.status === 'failed' && check.output && <div className="pl-6"><Output text={check.output} /></div>}
-            {check.status === 'failed' && check.fixTask && (
-              <p className="flex flex-row items-center gap-1.5 pl-6 text-xs text-text-muted">
-                <Wrench className="h-3.5 w-3.5" />
-                Became fix task <code className="font-mono">{check.fixTask.id}</code>, {check.fixTask.status}
-              </p>
-            )}
-            {check.status === 'overridden' && check.override && (
-              <div className="flex flex-col gap-1.5 pl-6">
-                <p className="text-xs">
-                  Overridden in {check.override.task}: <span className="italic">"{check.override.reason}"</span>. It doesn't block Sign off; the output shows whether it fails for that reason.
-                </p>
-                {check.output && <Output text={check.output} />}
-                <button type="button" onClick={() => onFixInstead(check.rule)} className="self-start text-xs font-medium hover:underline underline-offset-4">
-                  Fix instead
-                </button>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
-/** Completed Plans: the design tree, each node with its summary and a link to it (its Answer), then the b-aide/ changes. */
-function DesignTree({ built, designFiles, nodeLink }: { built: SignOff['built']; designFiles: FileChange[]; nodeLink: (id: string) => string }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <ul className="flex flex-col gap-1.5">
-        {built.map((node) => (
-          <li key={node.id} style={{ paddingLeft: `${node.depth * 1.25}rem` }} className="flex flex-col">
-            <Link to={node.id ? nodeLink(node.id) : '#'} viewTransition className="self-start text-sm font-medium hover:underline underline-offset-4">
-              {node.title}
-            </Link>
-            <span className="text-xs text-text-muted">{node.summary}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="flex flex-col gap-1">
-        <span className="text-xs font-medium text-text-muted">Design changes (b-aide/)</span>
-        <FileList files={designFiles} />
-      </div>
-    </div>
-  )
-}
-
-/** A task worth reviewing: what it is, why it's flagged, and its Dialogue. */
-function ReviewRow({ task }: { task: SignOffTask }) {
-  return (
-    <li className="flex flex-col gap-1.5 py-2">
-      <div className="flex flex-row flex-wrap items-center gap-x-2 gap-y-1">
-        {task.fix && <Wrench className="h-3.5 w-3.5 text-text-muted" aria-label="Fix task" />}
-        <span className="text-sm font-medium">{task.subject}</span>
-        <code className="font-mono text-xs text-text-muted">{task.id}</code>
-        <Link to={task.dialogueLink} className="ml-auto inline-flex items-center gap-1 text-xs text-text-muted hover:text-text hover:underline underline-offset-2">
-          <MessageSquare className="h-3 w-3" />
-          Dialogue
-        </Link>
-      </div>
-      {task.fix && <Flag>Fix task from preparing sign-off.</Flag>}
-      {task.outside?.length ? (
-        <Flag>
-          Edited outside its files: <span className="font-mono">{task.outside.join(', ')}</span>
-        </Flag>
-      ) : null}
-      {task.escalation && (
-        <Flag>
-          Escalated, resolved by {task.escalation.outcome}: {task.escalation.note}.
-        </Flag>
-      )}
+    <li className="flex flex-row gap-2 text-sm">
+      <span className="w-4 shrink-0 text-right text-text-muted">{n}.</span>
+      <div className="min-w-0 flex-1">{children}</div>
     </li>
   )
 }
@@ -356,26 +191,12 @@ function ChangeCount({ added, removed, files }: { added: number; removed: number
   )
 }
 
-function FileList({ files }: { files: FileChange[] }) {
-  return (
-    <ul className="flex flex-col gap-0.5">
-      {files.map((file) => (
-        <li key={file.path} className="flex flex-row items-center gap-2 font-mono text-xs">
-          <FileDiff className="h-3.5 w-3.5 shrink-0 text-text-muted" />
-          <span className="min-w-0 flex-1 truncate">{file.path}</span>
-          <span className="text-success">+{file.added}</span>
-          <span className="text-error">−{file.removed}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function FileDisclosure({ file }: { file: FileChange & { diff: string } }) {
+function FileDisclosure({ file }: { file: FileDiff }) {
   return (
     <Disclosure
       title={
         <span className="flex flex-1 flex-row items-center gap-2 font-mono text-xs font-normal">
+          <FileIcon className="h-3.5 w-3.5 shrink-0 text-text-muted" />
           <span className="min-w-0 flex-1 truncate">{file.path}</span>
           <span className="text-success">+{file.added}</span>
           <span className="text-error">−{file.removed}</span>
@@ -394,13 +215,7 @@ export function Diff({ text }: { text: string }) {
       {/* As wide as the longest line, so each line's tint runs the whole way when scrolled sideways */}
       <div className="w-max min-w-full">
         {text.split('\n').map((line, i) => {
-          const tone = line.startsWith('@@')
-            ? 'text-text-muted bg-hover-1'
-            : line.startsWith('+')
-              ? 'bg-success/10'
-              : line.startsWith('-')
-                ? 'bg-error/10'
-                : ''
+          const tone = line.startsWith('@@') ? 'text-text-muted bg-hover-1' : line.startsWith('+') ? 'bg-success/10' : line.startsWith('-') ? 'bg-error/10' : ''
           return (
             <div key={i} className={`px-3 ${tone}`}>
               {line || ' '}
@@ -410,9 +225,4 @@ export function Diff({ text }: { text: string }) {
       </div>
     </pre>
   )
-}
-
-/** A check's last lines of output. */
-function Output({ text }: { text: string }) {
-  return <pre className="max-h-40 overflow-auto rounded-md border border-trim bg-background px-3 py-2 font-mono text-xs leading-5 text-text-muted">{text}</pre>
 }

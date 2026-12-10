@@ -26,7 +26,7 @@ function AllProjectsButton() {
  * selected folder (highlighted; clicking it again deselects it), or at the top level. A folder starts with its name
  * ready to edit; an endeavor opens as a draft.
  */
-function CreateButtons({ project, defaultPublish }: { project: ProjectRef; defaultPublish: string }) {
+function CreateButtons({ project, defaultPipeline }: { project: ProjectRef; defaultPipeline: string }) {
   const navigate = useNavigate()
   const actions = projectActions(project.dir)
   return (
@@ -36,7 +36,7 @@ function CreateButtons({ project, defaultPublish }: { project: ProjectRef; defau
       </Button>
       <Button
         scheme="primary"
-        onClick={() => navigate(endeavorPath(project, actions.addDraft(defaultPublish)))}
+        onClick={() => navigate(endeavorPath(project, actions.addDraft(defaultPipeline)))}
         className="flex-1 justify-center gap-1.5 px-2"
       >
         <Plus className="h-4 w-4" />
@@ -127,7 +127,7 @@ function ProjectSidebar({ project }: { project: ProjectRef }) {
       name={project.name}
       navItems={error && !data ? [] : navItems}
       onMove={actions.move}
-      sideActions={[<CreateButtons key="create" project={project} defaultPublish={data?.publishRules[0]?.name ?? ''} />, <AllProjectsButton key="all-projects" />]}
+      sideActions={[<CreateButtons key="create" project={project} defaultPipeline={data?.pipelines.find((p) => p.default && !p.problem)?.id ?? ''} />, <AllProjectsButton key="all-projects" />]}
     />
   )
 }
@@ -147,7 +147,7 @@ function ProjectEndeavorPage({ project, endeavorId }: { project: ProjectRef; end
   const headerBump = useHeaderBumpCtx(true)
   const { data, error } = useProjectEndeavors(project.dir)
   const draft = data?.drafts.find((entry) => entry.id === endeavorId)
-  if (draft) return <NewEndeavorPage key={draft.id} project={project} draft={draft} publishRules={data!.publishRules} />
+  if (draft) return <NewEndeavorPage key={draft.id} project={project} draft={draft} pipelines={data!.pipelines} />
   if (!endeavorId || (data && endeavorId.startsWith('new-')))
     return (
       <div className={`p-4 text-text-muted ${headerBump}`}>

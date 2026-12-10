@@ -75,19 +75,20 @@ export async function runCommand(command: string, cwd: string, env: NodeJS.Proce
 
 /**
  * Forks `branch` off `start` into the worktree for `id`, or reuses it if it's already there.
+ * `branch` `null` makes it detached at `start` (a pipe after the merge, working from `complete`).
  * The setup command runs in the background: nothing a Dialogue does waits for dependencies.
  */
-export async function fork(dir: string, id: string, branch: string, start: string, complete: string, onSetupDone?: () => void): Promise<WorktreeRecord> {
+export async function fork(dir: string, id: string, branch: string | null, start: string, complete: string, onSetupDone?: () => void): Promise<WorktreeRecord> {
   const existing = readState(dir).worktrees[id]
   if (existing && existsSync(existing.path)) return existing
   const target = worktreePath(dir, id)
   mkdirSync(path.dirname(target), { recursive: true })
-  await git(dir, ['worktree', 'add', '--quiet', '-b', branch, target, start])
+  await git(dir, ['worktree', 'add', '--quiet', ...(branch ? ['-b', branch] : ['--detach']), target, start])
   await copyEnvFiles(dir, target)
   const command = await setupCommandFor(dir, complete)
   const record: WorktreeRecord = {
     path: target,
-    branch,
+    branch: branch ?? '',
     port: await allocatePort(dir),
     setup: { status: command ? 'running' : 'none', command, at: new Date().toISOString() },
   }

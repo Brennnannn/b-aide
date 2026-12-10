@@ -79,6 +79,9 @@ async function sourceFor(dir: string, root: string): Promise<Source | null> {
   const worktree = endeavorWorktree(dir, root)
   if (worktree) return { kind: 'folder', path: path.join(worktree, rootFolder(root)) }
   if (await revParse(dir, endeavorBranch(root))) return { kind: 'commit', rev: endeavorBranch(root) }
+  // Signed off, with a pipe after the merge working: its worktree holds the root's files and its conversation
+  const after = unitWorktree(dir, `${root}@sign-off`)
+  if (after && existsSync(path.join(after, rootFolder(root)))) return { kind: 'folder', path: path.join(after, rootFolder(root)) }
   const complete = await completeBranch(dir)
   if (await gitMaybe(dir, ['cat-file', '-e', `${complete}:${rootFolder(root)}`]) !== null) return { kind: 'commit', rev: complete }
   return null
@@ -180,7 +183,8 @@ export function renderTurn(turn: Pick<DialogueTurn, 'name' | 'text' | 'findings'
 /** The path of a run's conversation file in the endeavor worktree: `<unit>.<pipe>.dialogue.md` beside the unit's top node. */
 export function conversationPath(dir: string, unit: string, pipe: string) {
   const root = rootOf(unit)
-  const worktree = endeavorWorktree(dir, root)
+  // After the merge a pipe's conversation is kept in its own worktree, detached at complete
+  const worktree = endeavorWorktree(dir, root) ?? (unit.includes('@') ? unitWorktree(dir, unit) : null)
   if (!worktree) throw new Error(`${root} has no endeavor worktree.`)
   const name = conversationFileName(unit, pipe)
   return { worktree, file: path.join(worktree, rootFolder(root), name), rel: `${rootFolder(root)}/${name}` }

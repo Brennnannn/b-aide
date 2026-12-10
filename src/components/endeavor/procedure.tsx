@@ -236,8 +236,8 @@ type RuleStepsProps = {
   rules: { name: string; steps: ProcedureStep[]; overridden?: string }[]
   /** Rules left out because the change touched none of their `paths:`. */
   notMatched: string[]
-  /** At an agent pipe's exit, or a mechanical pipe's own run: only the heading differs. */
-  at: 'exit' | 'pipe'
+  /** At an agent pipe's exit, a mechanical pipe's own run, or Sign-off's checks: only the heading differs. */
+  at: 'exit' | 'pipe' | 'sign-off'
   pipeName: string
   onStop: () => void
 }
@@ -256,7 +256,7 @@ type RuleStepsProps = {
 export function RuleSteps({ rules, notMatched, at, pipeName, onStop }: RuleStepsProps) {
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-trim p-3">
-      <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">{at === 'exit' ? `${pipeName}’s rules, before its offer` : `${pipeName}’s rules`}</div>
+      <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">{at === 'exit' ? `${pipeName}’s rules, before its offer` : at === 'sign-off' ? 'Checks, on the endeavor merged with complete' : `${pipeName}’s rules`}</div>
       {rules.length === 0 && <p className="text-sm text-text-muted">No mechanical rule to run.</p>}
       {rules.map((rule) => (
         <div key={rule.name} className="flex flex-col gap-1.5">

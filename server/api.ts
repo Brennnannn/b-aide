@@ -11,7 +11,7 @@ import { commitSetupCommand, setUpProject } from './setup-project'
 import type { DraftEntry, LayoutEntry } from '../shared/api-types'
 import { handleAgentRoute } from './agents/sessions'
 import { noteApiOrigin } from './agents/launch'
-import { nodeAccept, nodeMessage, nodeOverride, nodeSendBack, nodeRetry, nodeStart, nodeStep, nodeStop, startFirstPipe } from './pipeline/runner'
+import { markDone, nodeAccept, nodeMessage, nodeOverride, nodeSendBack, nodeRetry, nodeStart, nodeStep, nodeStop, startFirstPipe } from './pipeline/runner'
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
 import { approvalView } from './pipeline/approval-view'
 import { readCatalog } from './pipeline/catalog'
@@ -95,7 +95,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     case 'PUT /api/endeavors/drafts': {
       const body = await readJson<{ project?: string; drafts?: DraftEntry[] }>(req)
       const dir = project(body.project)
-      updateState(dir, (state) => void (state.drafts = (body.drafts ?? []).map(({ id, parent, title, publish }) => ({ id, parent, title, publish }))))
+      updateState(dir, (state) => void (state.drafts = (body.drafts ?? []).map(({ id, parent, title, pipeline }) => ({ id, parent, title, pipeline: pipeline ?? '' }))))
       return send(res, 200, { saved: true })
     }
 
@@ -128,6 +128,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     case 'POST /api/endeavor/skip':
     case 'POST /api/endeavor/abort':
     case 'POST /api/endeavor/override':
+    case 'POST /api/endeavor/mark-done':
     case 'POST /api/endeavor/send-back': {
       const body = await readJson<{ project?: string; id?: string; text?: string; pipe?: string; rule?: string; nodes?: string[] }>(req)
       const dir = project(body.project)
@@ -140,6 +141,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       else if (action === 'retry') await nodeRetry(dir, id)
       else if (action === 'continue' || action === 'skip' || action === 'abort') await nodeStep(dir, id, action)
       else if (action === 'override') await nodeOverride(dir, id, body.rule ?? '', body.text ?? '')
+      else if (action === 'mark-done') await markDone(dir, id, body.pipe ?? '')
       else if (action === 'send-back') await nodeSendBack(dir, id, body.pipe ?? '', body.nodes ?? [], body.text ?? '')
       else await nodeStop(dir, id)
       return send(res, 200, { ok: true })

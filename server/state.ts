@@ -118,6 +118,15 @@ export type PipeRunRecord = {
    * tip as it is then.
    */
   offer?: { summary: string; commit: string | null; base: string; at: string }
+  /**
+   * Sign-off (planning/pipeline-build.md, chunk 8): the tips it prepared from, `complete`'s and
+   * the endeavor branch's. Accept lands only if neither has moved; otherwise it prepares again.
+   */
+  prepared?: { complete: string; endeavor: string; at: string; conflict?: string[]; guarded?: string[] }
+  /** A run on a fix concern that started at Sign-off (passed on or not): it works with `complete` merged in. */
+  fromSignOff?: boolean
+  /** The `complete` commit its worktree merged in; its approval lands with it as a second parent. */
+  mergedComplete?: string
 }
 
 /** One step of a mechanical rule, as it ran. Its shape is the publish procedure's (`shared/api-types.ts`). */
@@ -125,8 +134,8 @@ export type RunStep = ProcedureStep
 
 /** Mechanical rules in the order they run, each with its steps. */
 export type RunProcedure = {
-  /** At an agent pipe's exit, or a mechanical pipe's own work. */
-  at: 'exit' | 'pipe'
+  /** At an agent pipe's exit, a mechanical pipe's own work, or Sign-off's checks (every rule runs, as at an exit). */
+  at: 'exit' | 'pipe' | 'sign-off'
   /** At an exit: the summary the agent offered with. */
   summary?: string
   base: string
@@ -146,7 +155,7 @@ export type ProjectState = {
   /** Runs going or halted, by what they're for (node, task or fix ID). */
   runs: Record<string, LiveRun>
   /** Drafts of new roots (planning/language.md, A new root): this machine only. */
-  drafts: { id: string; parent: string | null; title: string; publish: string }[]
+  drafts: { id: string; parent: string | null; title: string; pipeline: string }[]
   /** Files B-aide wrote in a worktree and hasn't committed yet, per worktree path, so hand edits can be told apart. */
   pending: Record<string, string[]>
   /** Runs of pipes, by `runKey(pipe, unit)`. */

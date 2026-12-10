@@ -1,7 +1,11 @@
-import type { EndeavorView, NodeSummary, PipeRunView, ProjectEndeavors, PublishRuleRef, RootSummary, RunView } from '../../shared/api-types'
+import type { EndeavorView, NodeSummary, PipelineRef, PipeRunView, ProjectEndeavors, RootSummary, RunView } from '../../shared/api-types'
 import { emit } from '../events'
 import { commitMessage, commitTree, gitMaybe, lines, revParse, showFile } from '../git'
 import { conversationOf, rootPipeline } from './states'
+import { readCatalog } from '../pipeline/catalog'
+import { signOffReport } from '../pipeline/sign-off'
+import { autoStart } from '../pipeline/runner'
+import { SIGN_OFF } from '../../shared/pipeline'
 import { readState, runKey, updateState, type LiveRun } from '../state'
 import { fork } from '../worktree'
 import { artifactFileName, fileName, parentOf, parseTree, renderFile, summaryOf, type EndNode, type Tree } from './format'
@@ -30,20 +34,29 @@ import {
 
 const isActing = (run: LiveRun | undefined) => Boolean(run && !run.halt)
 
-/** The publish rules on `complete`, by name and description (planning/rules.md, Publish rules). */
-export async function publishRules(dir: string): Promise<PublishRuleRef[]> {
-  const complete = await completeBranch(dir)
-  const names = lines(await gitMaybe(dir, ['ls-tree', '--name-only', `${complete}:b-aide/rules/publish`]))
-  const rules: PublishRuleRef[] = []
-  for (const name of names) {
-    const text = (await showFile(dir, complete, `b-aide/rules/publish/${name}/SKILL.md`)) ?? ''
-    rules.push({ name, description: text.match(/^description:\s*(.*)$/m)?.[1]?.trim() ?? '' })
-  }
-  return rules
+/** The project's pipelines on `complete`, for the new-root picker: the default first, any with Save-check errors marked. */
+export async function pipelineRefs(dir: string): Promise<PipelineRef[]> {
+  const catalog = await readCatalog(dir)
+  return catalog.pipelines
+    .map((p) => {
+      const problem = catalog.problems.find((x) => x.level === 'error' && x.place.kind === 'pipeline' && x.place.id === p.id)
+      return { id: p.id, name: p.name, default: p.default, ...(problem ? { problem: problem.message } : {}) }
+    })
+    .sort((x, y) => Number(y.default) - Number(x.default) || x.name.localeCompare(y.name))
 }
+
+/** Projects whose automatic pipes were started since B-aide started: once each, on first read. */
+const woken = new Set<string>()
 
 /** Everything the project's sidebar shows. */
 export async function projectEndeavors(dir: string): Promise<ProjectEndeavors> {
+  // Pipes that start automatically and whose wait is met start once B-aide is up, not only after a landing (chunk 8)
+  if (!woken.has(dir)) {
+    woken.add(dir)
+    void (async () => {
+      for (const root of await listRoots(dir)) await autoStart(dir, root).catch((error: unknown) => console.error(`Couldn't start ${root}'s pipes`, error))
+    })().catch((error: unknown) => console.error('Starting automatic pipes', error))
+  }
   const state = readState(dir)
   const roots: RootSummary[] = []
   for (const root of await listRoots(dir)) {
@@ -67,7 +80,7 @@ export async function projectEndeavors(dir: string): Promise<ProjectEndeavors> {
     layout: await readLayout(dir),
     roots,
     drafts: state.drafts.map((d) => ({ ...d, kind: 'draft' as const })),
-    publishRules: await publishRules(dir),
+    pipelines: await pipelineRefs(dir),
   }
 }
 
@@ -111,7 +124,7 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
       pipe: active.pipe,
       unit: active.unit,
       // A mechanical pipe's record always holds its procedure; an agent's holds one only from its exit
-      kind: procedure?.at === 'pipe' ? 'mechanical' : 'agent',
+      kind: active.pipe === SIGN_OFF ? 'sign-off' : procedure?.at === 'pipe' ? 'mechanical' : 'agent',
       status: active.state as PipeRunView['status'],
       ...(active.state === 'waiting' ? { waitingFor: active.waitingFor === 'accept' || active.waitingFor === 'continue' ? active.waitingFor : 'reply' } : {}),
       ...(active.pausedOn ? { pausedOn: active.pausedOn } : {}),
@@ -131,6 +144,7 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
   const ancestors: EndeavorView['ancestors'] = []
   for (let at = parentOf(id); at; at = parentOf(at)) ancestors.unshift({ id: at, title: tree.nodes.get(at)?.title ?? at })
   const worktree = state.worktrees[root]
+  const signedOff = !(await revParse(dir, endeavorBranch(root)))
   return {
     id,
     root,
@@ -149,9 +163,12 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
     pipeRun,
     run: runView(run, pipeRun ? name(pipeRun.pipe) : undefined),
     queued: run?.queued ?? [],
-    ...(id === root && node.publish ? { publish: node.publish } : {}),
     worktree: worktree && endeavorWorktree(dir, root) ? { path: worktree.path, port: worktree.port } : null,
     artifacts: await unitArtifacts(dir, id, pipeline.snapshot),
+    ...(id === root ? { signOff: signedOff ? null : await signOffReport(dir, root, { tree, pipes: pipeline.snapshot?.pipes ?? [] }), signedOff } : {}),
+    ...(id === root && signedOff
+      ? { markable: Object.values(state.pipeRuns).filter((r) => r.root === root && r.status === 'aborted').map((r) => ({ pipe: r.pipe, pipeName: name(r.pipe) })) }
+      : {}),
     elsewhere:
       away?.unit && pipeline.state
         ? {
@@ -192,21 +209,23 @@ async function unitArtifacts(dir: string, id: string, snapshot: PipelineSnapshot
  * Sending a draft's first message creates the root (planning/language.md, A new root): its slug
  * from the title, the endeavor branch forked off `complete` with a commit of the root's file
  * (your message as its explanation), and the worktree. It takes the draft's place in the layout.
- * Returns the new root's ID; the caller starts its first pipe with your message. (Broken until
- * chunk 8 of planning/pipeline-build.md: it still asks for a publish rule and names no pipeline.)
+ * Returns the new root's ID; the caller starts its first pipe with your message. The root names
+ * the pipeline you picked (`pipeline:` in its frontmatter); the endeavor branch's copy of that
+ * pipeline's file is its snapshot.
  */
-export async function createRoot(dir: string, draft: { id?: string; title: string; publish: string; parent: string | null }, message: string): Promise<string> {
+export async function createRoot(dir: string, draft: { id?: string; title: string; pipeline: string; parent: string | null }, message: string): Promise<string> {
   const title = draft.title.trim()
   if (!title) throw new Error('A new endeavor needs a title.')
-  if (!draft.publish) throw new Error('Pick how it publishes first.')
-  const rules = await publishRules(dir)
-  if (!rules.some((r) => r.name === draft.publish)) throw new Error(`No publish rule named ${draft.publish} on the complete branch.`)
+  if (!draft.pipeline) throw new Error('Pick a pipeline first.')
+  const picked = (await pipelineRefs(dir)).find((p) => p.id === draft.pipeline)
+  if (!picked) throw new Error(`No pipeline ${draft.pipeline} on the complete branch.`)
+  if (picked.problem) throw new Error(`${picked.name} has errors, so it can't run: ${picked.problem}`)
 
   const complete = await completeBranch(dir)
   const tip = await revParse(dir, complete)
   if (!tip) throw new Error(`${complete} has no commits.`)
   const root = await slugFor(dir, title)
-  const node: EndNode = { id: root, title, explanation: message.trim(), dependsOn: [], answer: null, children: [], publish: draft.publish }
+  const node: EndNode = { id: root, title, explanation: message.trim(), dependsOn: [], answer: null, children: [], pipeline: draft.pipeline }
   const tree: Tree = { rootId: root, nodes: new Map([[root, node]]) }
   const file = `${ENDEAVORS_DIR}/${root}/${fileName(root)}`
   const first = await commitTree(dir, tip, [{ path: file, content: renderFile(tree, new Set([root]), root) }], commitMessage(`Start ${title}`))

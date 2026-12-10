@@ -45,13 +45,24 @@ export async function approvalsOn(dir: string, rev: string, root: string): Promi
 }
 
 /**
+ * Where a root's snapshot is: its endeavor branch, or once signed off, the endeavor tip its
+ * sign-off commit merged (the commit's second parent), so a pipeline changed since doesn't reach it.
+ */
+async function snapshotRev(dir: string, root: string): Promise<string> {
+  if (await revParse(dir, endeavorBranch(root))) return endeavorBranch(root)
+  const complete = await completeBranch(dir)
+  const signOff = (await gitMaybe(dir, ['log', '-1', '--format=%H', '--fixed-strings', '--all-match', '--grep=B-aide-Pipe: sign-off', `--grep=B-aide-Unit: ${root}@sign-off`, complete]))?.trim()
+  return signOff ? `${signOff}^2` : complete
+}
+
+/**
  * The root's pipeline snapshot: `b-aide/pipelines/<id>.md` as its endeavor branch holds it, with
  * each pipe's name from its `pipe.md` on `complete`'s tip. A problem instead when the root names
  * no pipeline, or the file is missing or can't be read.
  */
 export async function readSnapshot(dir: string, root: string, pipelineId: string | undefined): Promise<{ snapshot: PipelineSnapshot | null; problem?: string }> {
   if (!pipelineId) return { snapshot: null, problem: 'This root names no pipeline: its file has no `pipeline:` line.' }
-  const rev = await stateBranch(dir, root)
+  const rev = await snapshotRev(dir, root)
   const text = await showFile(dir, rev, `${PIPELINES_DIR}/${pipelineId}.md`)
   if (text === null) return { snapshot: null, problem: `This root's pipeline, ${pipelineId}, isn't on ${rev}.` }
   const parsed = parsePipeline(pipelineId, text)

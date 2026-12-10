@@ -75,6 +75,7 @@ export async function approvalDraft(dir: string, run: { pipe: string; unit: stri
     ...(overrides.length ? { overrides } : {}),
     ...(record?.space ? { space: record.space } : {}),
     ...(record?.input ? { noNodes: true } : {}),
+    ...(record?.mergedComplete ? { extraParent: record.mergedComplete } : {}),
   }
 }
 

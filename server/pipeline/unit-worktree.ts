@@ -4,6 +4,7 @@ import { git, gitMaybe, lines, revParse } from '../git'
 import { readState, updateState } from '../state'
 import { rootOf } from '../endeavors/format'
 import { completeBranch, endeavorBranch, endeavorWorktree, unitWorktree } from '../endeavors/store'
+import { stateBranch } from '../endeavors/states'
 import { fork } from '../worktree'
 
 /**
@@ -23,13 +24,16 @@ export async function ensureUnitWorktree(dir: string, unit: string): Promise<str
   const existing = unitWorktree(dir, unit)
   if (existing) return existing
   const root = rootOf(unit)
-  const tip = await revParse(dir, endeavorBranch(root))
-  if (!tip) throw new Error(`${endeavorBranch(root)} doesn't exist.`)
+  const complete = await completeBranch(dir)
+  // After the merge there's no endeavor branch: a pipe works detached at complete's tip (decided 2026-12-10)
+  const signedOff = !(await revParse(dir, endeavorBranch(root)))
+  const tip = await revParse(dir, signedOff ? complete : endeavorBranch(root))
+  if (!tip) throw new Error(`${signedOff ? complete : endeavorBranch(root)} doesn't exist.`)
   // A branch left behind by a worktree that's gone: start again from the tip
   updateState(dir, (s) => void delete s.worktrees[unit])
   await gitMaybe(dir, ['worktree', 'prune'])
   if (await revParse(dir, unitBranch(unit))) await git(dir, ['branch', '-D', unitBranch(unit)])
-  const record = await fork(dir, unit, unitBranch(unit), tip, await completeBranch(dir))
+  const record = await fork(dir, unit, signedOff ? null : unitBranch(unit), tip, complete)
   return record.path
 }
 
@@ -64,10 +68,12 @@ export async function integrate(dir: string, unit: string): Promise<Integrated> 
     return { kind: 'conflict', files: left, text: `Nothing was offered: ${left.map((f) => `\`${f}\``).join(', ')} still ${left.length === 1 ? 'holds' : 'hold'} conflict markers from merging the endeavor branch in. Settle them, then offer your approval again.` }
   }
   await commitWork(worktree, `Work on ${unit}`)
-  const tip = await revParse(dir, endeavorBranch(rootOf(unit)))
-  if (!tip) throw new Error(`${endeavorBranch(rootOf(unit))} doesn't exist.`)
+  // The branch its pipe works on: the endeavor branch, or complete after the merge
+  const branch = await stateBranch(dir, rootOf(unit))
+  const tip = await revParse(dir, branch)
+  if (!tip) throw new Error(`${branch} doesn't exist.`)
   if ((await gitMaybe(worktree, ['merge-base', '--is-ancestor', tip, 'HEAD'])) !== null) return { kind: 'clean', moved: false }
-  const merged = await gitMaybe(worktree, ['-c', 'user.name=B-aide', '-c', 'user.email=noreply@b-aide.local', 'merge', '--no-edit', '--no-verify', '-m', `Merge ${endeavorBranch(rootOf(unit))} into ${unit}`, tip])
+  const merged = await gitMaybe(worktree, ['-c', 'user.name=B-aide', '-c', 'user.email=noreply@b-aide.local', 'merge', '--no-edit', '--no-verify', '-m', `Merge ${branch} into ${unit}`, tip])
   if (merged !== null) return { kind: 'clean', moved: true }
   const files = lines(await gitMaybe(worktree, ['diff', '--name-only', '--diff-filter=U']))
   const by = lines(await gitMaybe(worktree, ['log', '--format=%h %s', `HEAD..${tip}`, '--', ...files])).slice(0, 10)
@@ -75,7 +81,7 @@ export async function integrate(dir: string, unit: string): Promise<Integrated> 
     kind: 'conflict',
     files,
     text: [
-      `Nothing was offered: the endeavor branch moved while you worked, and merging it into your worktree conflicts in ${files.map((f) => `\`${f}\``).join(', ')}.`,
+      `Nothing was offered: ${branch} moved while you worked, and merging it into your worktree conflicts in ${files.map((f) => `\`${f}\``).join(', ')}.`,
       by.length ? `Approvals that changed them since you started:\n${by.map((b) => `- ${b}`).join('\n')}` : '',
       'The conflict markers are in those files now. Settle each one (keep both sides’ intent), then offer your approval again; B-aide concludes the merge then.',
     ]

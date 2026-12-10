@@ -48,6 +48,7 @@ export const api = {
   answerStep: (project: string, id: string, answer: 'continue' | 'skip' | 'abort') => request<{ ok: boolean }>('POST', `/api/endeavor/${answer}`, { project, id }),
   override: (project: string, id: string, rule: string, text: string) => request<{ ok: boolean }>('POST', '/api/endeavor/override', { project, id, rule, text }),
   stop: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/endeavor/stop', { project, id }),
+  markDone: (project: string, id: string, pipe: string) => request<{ ok: boolean }>('POST', '/api/endeavor/mark-done', { project, id, pipe }),
   sendBack: (project: string, id: string, pipe: string, nodes: string[], text: string) => request<{ ok: boolean }>('POST', '/api/endeavor/send-back', { project, id, pipe, nodes, text }),
   pickFolder: () => request<{ dir: string | null }>('POST', '/api/project/pick'),
 }

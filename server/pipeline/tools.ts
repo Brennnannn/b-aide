@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from 'node:fs'
 import { unitTop, type PipelineSnapshot, type Segment } from '../../shared/node-state'
-import type { Approves } from '../../shared/pipeline'
+import { SIGN_OFF, type Approves } from '../../shared/pipeline'
 import { emit } from '../events'
 import { gitMaybe, lines, showFile } from '../git'
 import { readState, runKey, updateState } from '../state'
@@ -11,6 +11,7 @@ import { agentName, ToolError, type LiveSession, type ToolDef } from '../agents/
 import { checkFields, cleanIds, dependsProblems, fail, headingsToBold, nodeOrError, randomSegment, wordCount } from '../agents/tool-checks'
 import { nodeOfferProblems, offerThrough, threshold, type ExitRun } from './exit'
 import { concernUnits, type ThrownConcern } from './concerns'
+import { signOffOffered } from './runner'
 
 /**
  * B-aide's tools for an agent pipe (planning/pipeline-build.md, Agent tools). Every agent pipe
@@ -175,6 +176,12 @@ function commonTools(settings: PipeRunSettings): ToolDef[] {
         const summary = headingsToBold(String(args.summary))
         if (!summary) throw new ToolError('summary is empty. Say what you did.')
         if (settings.nodePipe) fail('Nothing was offered; ', await nodeOfferProblems(s.dir, pipe.unit))
+        // Sign-off's agent: its verdict is the report's, and the user signs off or declines
+        if (pipe.id === SIGN_OFF) {
+          await signOffOffered(s.dir, rootOf(pipe.unit), summary)
+          s.turn.offered = 'waiting'
+          return 'Offered: your verdict is in Sign-off’s report, and the user signs off or declines. End your turn.'
+        }
         // A unit's own worktree takes the endeavor tip in; then the pipe's mechanical rules, read now from complete's tip: a conflict or their failures are this call's result
         const result = await offerThrough(await exitRun(s), summary, agentName(sessionModel(s)), settings.approves, settings.nodePipe, await yourName(s.dir))
         if (result.kind === 'conflict') return result.text

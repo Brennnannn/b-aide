@@ -77,4 +77,5 @@ work. Carry on from where you were, with what changed since you threw it.
 <!-- 9. A concern's target: the reason is the conversation's last turn. -->
 {thrower} threw a concern at your pipe on this unit: its reason is the last turn above. Settle it:
 check what it says against the work, then revise the work and offer your approval, or tell
-{name} with `reply` why you think it stands. {thrower} is paused until your approval lands.
+{name} with `reply` why you think it stands. If it isn't your pipe's to fix, throw it on to the
+earlier pipe that should, with `throw_concern`. {thrower} is paused until your approval lands.
