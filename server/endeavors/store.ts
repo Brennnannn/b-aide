@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { DialogueTurn, LayoutEntry } from '../../shared/api-types'
 import { projectSettings } from '../config'
 import { advance, commitMessage, commitTree, git, gitMaybe, lines, revParse, showFile } from '../git'
-import { readState, updateState } from '../state'
+import { readState, runKey, updateState } from '../state'
 import { artifactFileName, computeLayout, conversationFileName, fileName, fileOf, isNodeFile, layoutFromFiles, parentOf, parseTree, renderTree, rootOf, type Tree } from './format'
 
 /**
@@ -44,6 +44,12 @@ export function unitWorktree(dir: string, unit: string): string | null {
   const record = readState(dir).worktrees[unit]
   return record && existsSync(record.path) ? record.path : null
 }
+
+/**
+ * The key of the worktree a pipe's run on a unit works in: the unit's, or the run's own `space`
+ * (a redo beside a paused thrower that holds the unit's worktree, decided 2026-12-10).
+ */
+export const runSpace = (dir: string, pipe: string, unit: string) => readState(dir).pipeRuns[runKey(pipe, unit)]?.space ?? unit
 
 /**
  * The file holding a unit's work (`B_AIDE_ARTIFACT`, decided 2026-12-09), repo-relative: a

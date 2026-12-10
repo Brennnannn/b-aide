@@ -178,7 +178,8 @@ async function unitArtifacts(dir: string, id: string, snapshot: PipelineSnapshot
     if (pipe.appliesTo !== 'sub-tree' && pipe.appliesTo !== 'root') continue
     const unit = consolidatedUnit(id, pipe.id)
     const rel = `${ENDEAVORS_DIR}/${root}/${artifactFileName(unit)}`
-    const own = unitWorktree(dir, unit)
+    // A redo's own worktree beside a paused thrower holds the artifact being revised
+    const own = unitWorktree(dir, `${unit}+${pipe.id}`) ?? unitWorktree(dir, unit)
     const landed = await showFile(dir, endeavorBranch(root), rel)
     const working = own && existsSync(path.join(own, rel)) ? readFileSync(path.join(own, rel), 'utf8') : null
     const text = working ?? landed

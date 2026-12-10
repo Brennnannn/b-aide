@@ -82,6 +82,20 @@ export type PipeRunRecord = {
   waitingFor?: 'accept' | 'reply' | 'continue'
   /** Paused: the node its concern waits on. */
   pausedOn?: string
+  /**
+   * Paused on a concern it threw (planning/pipeline-build.md, chunk 7): the target pipe, the units
+   * it runs on to settle it, the nodes named, the reason, and the endeavor tip when it was thrown
+   * (what changed is diffed from there). `input`: it brought its own input and names no node.
+   */
+  concern?: { pipe: string; units: string[]; nodes: string[]; reason: string; at: string; input?: boolean }
+  /** Concerns this run threw, per target pipe, until its approval lands (escalation's count, chunk 7). */
+  concerns?: Record<string, number>
+  /** The worktree it works in, when it isn't its unit's own: a redo beside a paused thrower (`<unit>+<pipe>`). */
+  space?: string
+  /** A redo after a concern: an unchanged artifact lands without your Accept. */
+  redo?: boolean
+  /** A run on a concern's own input (a fix, or your words on a Decline): its approval names no node. */
+  input?: boolean
   /** The branch's tip when the run began: `B_AIDE_BASE` for its mechanical rules, unless its unit is an artifact. */
   base?: string
   /**

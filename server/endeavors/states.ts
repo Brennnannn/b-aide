@@ -81,7 +81,7 @@ function runsOf(state: ProjectState, root: string, tree: Tree, files: Record<str
     .map(([key, r]) => {
       const live = state.runs[key]
       const status = live ? (live.halt === 'failed' ? 'failed' : 'running') : r.status
-      return { pipe: r.pipe, unit: r.unit, nodes: r.nodes, status, ...(status === 'waiting' && r.waitingFor ? { waitingFor: r.waitingFor } : {}), ...(status === 'paused' && r.pausedOn ? { pausedOn: r.pausedOn } : {}) }
+      return { pipe: r.pipe, unit: r.unit, nodes: r.nodes, status, ...(status === 'waiting' && r.waitingFor ? { waitingFor: r.waitingFor } : {}), ...(status === 'paused' && r.pausedOn ? { pausedOn: r.pausedOn } : {}), ...(status === 'paused' && r.concern ? { concern: { pipe: r.concern.pipe, units: r.concern.units } } : {}) }
     })
 
   for (const name of Object.keys(files)) {

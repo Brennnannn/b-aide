@@ -49,6 +49,12 @@ export type RunState = {
   waitingFor?: 'accept' | 'reply' | 'continue'
   /** Paused: the node its concern is waiting on. */
   pausedOn?: string
+  /**
+   * Paused: what its concern targets (planning/pipeline-build.md, chunk 7): the pipe, and the
+   * units it runs on to settle it (nodes for a node pipe, a consolidated unit otherwise, or the
+   * thrower's own unit for a concern that brings its own input).
+   */
+  concern?: { pipe: string; units: string[] }
 }
 
 // ---- Outputs ----
@@ -74,8 +80,11 @@ export type Segment = {
   pausedOn?: string
 }
 
-/** A node's strip, one segment per pipe in the snapshot's order, and the one-line label beside it. */
-export type NodeStrip = { segments: Segment[]; label: string }
+/**
+ * A node's strip, one segment per pipe in the snapshot's order, and the one-line label beside it.
+ * `holding`: paused runs whose concern waits on this node ("Holding up Build").
+ */
+export type NodeStrip = { segments: Segment[]; label: string; holding?: { pipe: string; unit: string }[] }
 
 /**
  * One thing waiting on you, for the pill and notifications. `node` is the unit's top node, with
@@ -117,6 +126,8 @@ export type PipeStart = {
   startable: boolean
   waitsOnYou: boolean
   pressable: boolean
+  /** A redo after a concern (chunk 7): a pipe between a paused thrower's target and the thrower, on its nodes. It starts by itself. */
+  redo: boolean
 }
 
 export type PipelineState = {
@@ -124,6 +135,8 @@ export type PipelineState = {
   pill: RootPill
   /** Every unit each pipe could be pressed on now, startable or not, by pipe ID. */
   starts: PipeStart[]
+  /** Paused throwers that can resume now: their concern is settled, their wait met, and nothing in between is going. */
+  resumes: { pipe: string; unit: string }[]
 }
 
 // ---- Work ----
@@ -171,11 +184,22 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
     for (let j = i; j < pipes.length; j++) if (current(node, j)) return true
     return false
   }
+  /**
+   * A paused thrower lets the pipes from its concern's target down to the one before it work on
+   * its nodes: they're the redo (decided 2026-12-10). It still holds them against itself and later pipes.
+   */
+  const between = (r: RunState, i: number) => r.status === 'paused' && Boolean(r.concern) && (index.get(r.concern!.pipe) ?? Infinity) <= i && i < (index.get(r.pipe) ?? -1)
   /** Runs of pipe i or a later one, on any of `on`. An aborted run holds nothing. */
   const runningFrom = (i: number, on: string[]) => {
     const set = new Set(on)
-    return runs.filter((r) => r.status !== 'aborted' && (index.get(r.pipe) ?? -1) >= i && r.nodes.some((n) => set.has(n)))
+    return runs.filter((r) => r.status !== 'aborted' && !between(r, i) && (index.get(r.pipe) ?? -1) >= i && r.nodes.some((n) => set.has(n)))
   }
+  /** A start that's a redo: pipe i lies strictly between a paused thrower's target and the thrower, on the thrower's nodes and unit. */
+  const redoFor = (i: number, unit: string, covered: string[]) =>
+    runs.some((r) => {
+      if (!between(r, i) || index.get(r.concern!.pipe) === i || !r.nodes.some((n) => covered.includes(n))) return false
+      return pipes[i]!.appliesTo === 'node' || unit === r.unit || unitTop(unit) === unitTop(r.unit)
+    })
   /** You aborted pipe i's procedure on this unit: only your press starts it again. */
   const aborted = (i: number, unit: string) => runs.some((r) => r.status === 'aborted' && r.pipe === pipes[i]!.id && r.unit === unit)
 
@@ -189,6 +213,7 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
     const overlap = covered.filter((n) => busy.some((r) => r.nodes.includes(n)))
     const again = aborted(i, unit)
     const startable = waitingOn.length === 0 && batch.length > 0 && overlap.length === 0 && !again
+    const redo = redoFor(i, unit, covered)
     return {
       pipe: pipes[i]!.id,
       unit,
@@ -202,6 +227,7 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
       startable,
       waitsOnYou: false,
       pressable: (pipes[i]!.starts === 'manually' || again) && waitingOn.length === 0 && overlap.length === 0,
+      redo,
     }
   }
 
@@ -225,7 +251,8 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
   // Your Start is asked for where a manual pipe can start; for a sub-tree pipe, only at the topmost such node
   const startableAt = new Set(starts.filter((s) => s.startable).map((s) => `${s.pipe} ${s.at}`))
   for (const s of starts) {
-    if (!s.startable || pipes[index.get(s.pipe)!]!.starts !== 'manually') continue
+    // A redo starts by itself: it never asks for your Start
+    if (!s.startable || s.redo || pipes[index.get(s.pipe)!]!.starts !== 'manually') continue
     if (pipes[index.get(s.pipe)!]!.appliesTo === 'sub-tree') {
       let above = false
       for (let at = parentId(s.at); at; at = parentId(at)) if (startableAt.has(`${s.pipe} ${at}`)) above = true
@@ -258,7 +285,27 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
       if (approval) return { pipe: pipe.id, state: isCurrent ? 'approved' : 'stale', unit: approval.unit }
       return { pipe: pipe.id, state: 'empty' }
     })
-    strips.set(id, { segments, label: stripLabel(segments, pipes, title) })
+    const holding = runs.filter((r) => r.status === 'paused' && r.concern?.units.some((u) => unitTop(u) === id)).map((r) => ({ pipe: r.pipe, unit: r.unit }))
+    strips.set(id, { segments, label: stripLabel(segments, pipes, title), ...(holding.length ? { holding } : {}) })
+  }
+
+  // ---- Resumes: paused throwers whose concern is settled ----
+
+  const resumes: { pipe: string; unit: string }[] = []
+  for (const r of runs) {
+    if (r.status !== 'paused' || !r.concern) continue
+    const from = index.get(r.concern.pipe)
+    const to = index.get(r.pipe)
+    if (from === undefined || to === undefined) continue
+    // Settled: the target has no run or open conversation left on the concern's units
+    if (runs.some((o) => o !== r && o.pipe === r.concern!.pipe && r.concern!.units.includes(o.unit))) continue
+    // Nothing between the target and the thrower is going on its nodes or unit, and no redo waits to start
+    const going = runs.some((o) => o !== r && o.status !== 'aborted' && index.get(o.pipe)! >= from && index.get(o.pipe)! < to && (o.unit === r.unit || o.nodes.some((n) => r.nodes.includes(n))))
+    if (going) continue
+    if (starts.some((s) => s.redo && s.startable && index.get(s.pipe)! >= from && index.get(s.pipe)! < to)) continue
+    const own = starts.find((s) => s.pipe === r.pipe && s.unit === r.unit)
+    if (own && !own.waitMet) continue
+    resumes.push({ pipe: r.pipe, unit: r.unit })
   }
 
   // ---- The pill ----
@@ -285,7 +332,7 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
   for (const s of starts) if (s.waitsOnYou) add({ pipe: s.pipe, unit: s.unit, node: s.at, for: 'start' })
   waiting.sort((a, b) => index.get(a.pipe)! - index.get(b.pipe)!)
 
-  return { strips, pill: { label: pillLabel(), waiting }, starts }
+  return { strips, pill: { label: pillLabel(), waiting }, starts, resumes }
 
   function pillLabel(): string {
     const name = (pipe: string) => pipes[index.get(pipe)!]!.name

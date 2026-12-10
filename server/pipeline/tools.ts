@@ -3,13 +3,14 @@ import { unitTop, type PipelineSnapshot, type Segment } from '../../shared/node-
 import type { Approves } from '../../shared/pipeline'
 import { emit } from '../events'
 import { gitMaybe, lines, showFile } from '../git'
-import { readState } from '../state'
+import { readState, runKey, updateState } from '../state'
 import { depthOf, parentOf, parseTree, rootOf, summaryOf } from '../endeavors/format'
 import { rootPipeline } from '../endeavors/states'
-import { appendTurn, artifactPath, conversationPath, endeavorBranch, readRootFiles, unitWorktree, writeTree, yourName } from '../endeavors/store'
+import { appendTurn, artifactPath, conversationPath, endeavorBranch, readRootFiles, runSpace, unitWorktree, writeTree, yourName } from '../endeavors/store'
 import { agentName, ToolError, type LiveSession, type ToolDef } from '../agents/sessions'
 import { checkFields, cleanIds, dependsProblems, fail, headingsToBold, nodeOrError, randomSegment, wordCount } from '../agents/tool-checks'
-import { nodeOfferProblems, offerThrough, type ExitRun } from './exit'
+import { nodeOfferProblems, offerThrough, threshold, type ExitRun } from './exit'
+import { concernUnits, type ThrownConcern } from './concerns'
 
 /**
  * B-aide's tools for an agent pipe (planning/pipeline-build.md, Agent tools). Every agent pipe
@@ -78,10 +79,12 @@ const closedTurn = (s: LiveSession) => {
 async function exitRun(s: LiveSession): Promise<ExitRun> {
   const pipe = pipeOf(s)
   const root = rootOf(pipe.unit)
-  const worktree = unitWorktree(s.dir, pipe.unit)
+  const space = runSpace(s.dir, pipe.id, pipe.unit)
+  const worktree = unitWorktree(s.dir, space)
   if (!worktree) throw new ToolError(`${pipe.unit} has no worktree.`)
-  const port = readState(s.dir).worktrees[pipe.unit.includes('@') ? pipe.unit : root]?.port
-  return { dir: s.dir, root, worktree, port, pipe: { id: pipe.id, name: pipe.name }, unit: pipe.unit, nodes: pipe.nodes, artifact: await artifactPath(s.dir, pipe.unit) }
+  const port = readState(s.dir).worktrees[pipe.unit.includes('@') ? space : root]?.port
+  const nodes = readState(s.dir).pipeRuns[runKey(pipe.id, pipe.unit)]?.nodes ?? pipe.nodes
+  return { dir: s.dir, root, worktree, port, pipe: { id: pipe.id, name: pipe.name }, unit: pipe.unit, nodes, artifact: await artifactPath(s.dir, pipe.unit), space }
 }
 
 /**
@@ -190,15 +193,15 @@ function commonTools(settings: PipeRunSettings): ToolDef[] {
     {
       name: 'throw_concern',
       description:
-        'Pauses this run because something upstream is wrong, or asks the user. target "self" asks the user in this run’s own conversation; { pipe, nodes } names an earlier pipe (or this one) and the nodes whose work is wrong, and your reason opens that pipe’s conversation on each node.',
+        'Pauses this run because something upstream is wrong, or asks the user. target "self" asks the user in this run’s own conversation. { pipe, nodes } names an earlier pipe and the nodes whose work by it is wrong: your reason opens that pipe’s conversation there, and its agent runs at once to settle it. Once it approves again, every pipe between it and yours redoes its work as a patch, and this run resumes with what changed. { pipe } with no nodes brings your reason as the input of a run of that pipe on this unit (a fix), whose approval makes nothing stale.',
       inputSchema: {
         type: 'object',
         properties: {
           target: {
-            description: '"self" to ask the user here, or { "pipe": "<pipe id>", "nodes": ["<node id>", …] }.',
+            description: '"self" to ask the user here, or { "pipe": "<pipe id>", "nodes": ["<node id>", …] } (nodes optional).',
             anyOf: [
               { type: 'string', enum: ['self'] },
-              { type: 'object', properties: { pipe: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } } }, required: ['pipe', 'nodes'] },
+              { type: 'object', properties: { pipe: { type: 'string' }, nodes: { type: 'array', items: { type: 'string' } } }, required: ['pipe'] },
             ],
           },
           reason: { type: 'string', description: 'What you found, where (with file paths), and why it matters, so it can be settled without investigating again. Markdown, no headings.' },
@@ -223,15 +226,41 @@ function commonTools(settings: PipeRunSettings): ToolDef[] {
         const at = order.indexOf(String(targetPipe))
         if (at < 0) throw new ToolError(`No pipe ${String(targetPipe)} in this root’s pipeline. Its pipes: ${order.join(', ')}.`)
         if (at > order.indexOf(pipe.id)) throw new ToolError(`${String(targetPipe)} comes after this pipe; a concern goes to this pipe or an earlier one.`)
-        if (settings.snapshot.pipes[at]!.appliesTo !== 'node') throw new ToolError(`${String(targetPipe)} isn’t a node pipe. Concerns at consolidations come with a later build of B-aide; ask the user with target "self".`)
+        const step = settings.snapshot.pipes[at]!
         const ids = cleanIds(nodes)
-        if (!ids.length) throw new ToolError('target.nodes is empty: name the nodes whose work is wrong.')
         for (const id of ids) if (!tree.nodes.has(id)) throw new ToolError(`No node ${id} in this root.`)
-        for (const id of ids) appendTurn(s.dir, tree, id, String(targetPipe), { name: 'Claude', text: reason })
+        if (step.appliesTo === 'node' && !ids.length) throw new ToolError(`${step.name} works on single nodes: name the nodes whose ${step.name} work is wrong.`)
+        if (step.id === pipe.id) {
+          // This pipe on other nodes: their conversations open, and this run carries on
+          if (!settings.nodePipe) throw new ToolError(`That’s this pipe on this unit: use target "self" to ask the user.`)
+          for (const id of ids) appendTurn(s.dir, tree, id, step.id, { name: 'Claude', text: reason })
+          emit({ type: 'endeavor', project: s.dir, root: tree.rootId })
+          return `Opened ${pipe.name}’s conversation on ${ids.join(', ')} with your reason; the user settles it there. Carry on here.`
+        }
+        const found = await concernUnits(s.dir, tree.rootId, step, ids, pipe.unit)
+        if ('problem' in found) throw new ToolError(found.problem)
+        // Escalation (decided 2026-12-10): concerns at the same pipe from this run, until its approval lands
+        let count = 0
+        updateState(s.dir, (st) => {
+          const r = st.pipeRuns[runKey(pipe.id, pipe.unit)]
+          if (!r) return
+          r.concerns = { ...(r.concerns ?? {}), [step.id]: (r.concerns?.[step.id] ?? 0) + 1 }
+          count = r.concerns[step.id]!
+        })
+        const escalated = count >= threshold()
+        const where = ids.length ? ids.map((id) => tree.nodes.get(id)!.title).join(', ') : 'this unit'
+        for (const unit of found.units) {
+          appendTurn(s.dir, tree, unit, step.id, { name: 'Claude', text: `**Concern from ${pipe.name}${found.input ? '' : ` on ${where}`}:** ${reason}` })
+          if (escalated) {
+            appendTurn(s.dir, tree, unit, step.id, {
+              name: 'B-aide',
+              text: `${pipe.name} has sent work back to ${step.name} ${count} times on this unit, which reaches the escalation threshold, so ${step.name} doesn’t run on it by itself: it waits for your reply.`,
+            })
+          }
+        }
         emit({ type: 'endeavor', project: s.dir, root: tree.rootId })
-        if (String(targetPipe) === pipe.id) return `Opened ${pipe.name}’s conversation on ${ids.join(', ')} with your reason; the user settles it there. Carry on here.`
-        s.turn.concern = { pausedOn: ids[0]! }
-        return `Thrown at ${settings.snapshot.pipes[at]!.name} on ${ids.join(', ')}. This run pauses with its work kept until the user settles it. End your turn.`
+        s.turn.concern = { pipe: step.id, units: found.units, nodes: ids, reason, by: pipe.name, ...(found.input ? { input: true } : {}), pausedOn: ids[0] ?? unitTop(found.units[0]!), ...(escalated ? { escalated: true } : {}) } satisfies ThrownConcern
+        return `Thrown at ${step.name} on ${where}. This run pauses with its work kept; once ${step.name} approves again and the pipes between have redone their work, it resumes with what changed. End your turn.`
       },
     },
   ]

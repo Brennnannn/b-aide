@@ -7,7 +7,8 @@ message itself, last; earlier turns are the conversation so far.
 Fresh session: part 1, then 1b for a sub-tree or root pipe, then 2; 3 for an artifact pipe; 4 if the conversation has earlier turns;
 then the message, or one of 5a to 5d.
 Resumed session: 6 if anything else is new in the conversation, then the message, or 5b to 5d.
-On a redo or a resume after a concern (chunk 7): the earlier artifact and what changed upstream.
+A redo after a concern: part 7 is the message (planning/pipeline-build.md, chunk 7). A thrower
+resumed after its concern: part 8. A concern's target: part 9, after the reason in the conversation.
 -->
 
 <!-- 1. Where. -->
@@ -51,3 +52,29 @@ New in the conversation since your last turn:
 <conversation>
 {conversation}
 </conversation>
+
+<!-- 7. A redo: a pipe between a concern's target and the paused thrower. -->
+This run is a redo. {thrower} threw a concern at {target} on {where}, and it's been settled. Every
+pipe between them redoes its work as a patch, so {thrower} can resume: revise your earlier work
+for what changed upstream since your last approval, and change nothing that change doesn't call
+for. If nothing needs to change, offer your approval with the work as it was: an unchanged redo
+passes on without {name}'s Accept.
+
+{earlier}
+
+What changed upstream since your last approval:
+
+{changes}
+
+<!-- 8. Resumed: the thrower, once its concern is settled. -->
+Your concern at {target} on {where} has been settled, and the pipes between have redone their
+work. Carry on from where you were, with what changed since you threw it.
+
+{settled}
+
+{changes}
+
+<!-- 9. A concern's target: the reason is the conversation's last turn. -->
+{thrower} threw a concern at your pipe on this unit: its reason is the last turn above. Settle it:
+check what it says against the work, then revise the work and offer your approval, or tell
+{name} with `reply` why you think it stands. {thrower} is paused until your approval lands.

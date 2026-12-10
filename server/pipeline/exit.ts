@@ -6,7 +6,7 @@ import { readState, runKey, updateState } from '../state'
 import { parseTree, rootOf } from '../endeavors/format'
 import { approvalsOn, rootPipeline, stateBranch } from '../endeavors/states'
 import { appendTurn, endeavorBranch, loadTree, readRootFiles } from '../endeavors/store'
-import { landApproval, previewApproval, TipMovedError, type ApprovalDraft } from './approvals'
+import { changesNothing, landApproval, previewApproval, TipMovedError, type ApprovalDraft } from './approvals'
 import { integrate } from './unit-worktree'
 import { readCatalog } from './catalog'
 import { advance, failureText, mechanicalRulesFor, planProcedure, type Outcome, type RuleFailure, type StepContext } from './mechanical'
@@ -30,6 +30,8 @@ export type ExitRun = {
   nodes: string[]
   /** `B_AIDE_ARTIFACT` for its rules. */
   artifact?: string
+  /** Its worktree's key, when it isn't the unit's own (a redo beside a paused thrower). */
+  space?: string
 }
 
 export const stepContext = (run: ExitRun): StepContext => ({
@@ -58,7 +60,8 @@ export async function approvalDraft(dir: string, run: { pipe: string; unit: stri
   const top = tree.nodes.get(unitTop(run.unit))
   const start = pipeline.state?.starts.find((s) => s.pipe === run.pipe && s.unit === run.unit)
   const subject = nodePipe ? `${top?.children.length ? 'Sections' : 'Answer'}: ${top?.title ?? run.unit}` : `${name}: ${top?.title ?? run.unit}`
-  const overrides = readState(dir).pipeRuns[runKey(run.pipe, run.unit)]?.overrides ?? []
+  const record = readState(dir).pipeRuns[runKey(run.pipe, run.unit)]
+  const overrides = record?.overrides ?? []
   return {
     dir,
     root,
@@ -70,6 +73,8 @@ export async function approvalDraft(dir: string, run: { pipe: string; unit: stri
     agent,
     alreadyCurrent: Boolean(start && start.batch.length === 0),
     ...(overrides.length ? { overrides } : {}),
+    ...(record?.space ? { space: record.space } : {}),
+    ...(record?.input ? { noNodes: true } : {}),
   }
 }
 
@@ -112,7 +117,7 @@ export async function nodeOfferProblems(dir: string, unit: string): Promise<stri
 }
 
 /** The escalation threshold (`escalateAfter`, Settings > General). */
-const threshold = () => Math.max(1, Number.parseInt(readSettings().escalateAfter, 10) || 3)
+export const threshold = () => Math.max(1, Number.parseInt(readSettings().escalateAfter, 10) || 3)
 
 /**
  * Counts one failure per failed rule (each time a failure is handed back to the agent), and
@@ -162,7 +167,9 @@ export async function runExit(run: ExitRun, summary: string): Promise<Outcome> {
 /** An offer that passed its rules: it lands at once, or waits for your Accept, as Approves says. Returns what to tell the agent; `moved` when a unit's worktree must take the endeavor tip in first. */
 export async function passOffer(run: ExitRun, summary: string, agent: string, approves: 'you' | 'automatically', nodePipe: boolean): Promise<{ landed: boolean; moved?: boolean; message: string }> {
   const draft = await approvalDraft(run.dir, { pipe: run.pipe.id, unit: run.unit, nodes: run.nodes }, summary, agent, nodePipe)
-  if (approves === 'automatically') {
+  // A redo whose work changes nothing has nothing new for you to approve: it passes on (decided 2026-12-10)
+  const redo = readState(run.dir).pipeRuns[runKey(run.pipe.id, run.unit)]?.redo
+  if (approves === 'automatically' || (redo && (await changesNothing(draft)))) {
     let landed
     try {
       landed = await landApproval(draft)
@@ -213,7 +220,7 @@ export type OfferResult =
 export async function offerThrough(run: ExitRun, summary: string, agent: string, approves: 'you' | 'automatically', nodePipe: boolean, you: string): Promise<OfferResult> {
   for (let attempt = 0; attempt < 3; attempt++) {
     if (run.unit.includes('@')) {
-      const integrated = await integrate(run.dir, run.unit)
+      const integrated = await integrate(run.dir, run.space ?? run.unit)
       if (integrated.kind === 'conflict') return { kind: 'conflict', text: integrated.text }
     }
     const outcome = await runExit(run, summary)

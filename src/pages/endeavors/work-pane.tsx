@@ -6,6 +6,7 @@ import { ApprovalView } from '../../components/endeavor/approval-view'
 import { Endeavor } from '../../components/endeavor/endeavor'
 import { EndeavorMapHeader } from '../../components/endeavor/endeavor-map-header'
 import { OverrideDialog } from '../../components/endeavor/override-dialog'
+import { SendBackDialog } from '../../components/endeavor/send-back-dialog'
 import { RuleSteps } from '../../components/endeavor/procedure'
 import { RunFailureView } from '../../components/endeavor/run-states'
 import { Markdown } from '../../components/markdown'
@@ -74,6 +75,9 @@ function Turn({ turn }: { turn: DialogueTurn }) {
  */
 function Body({ view, nodeLink, approval, onStop }: { view: EndeavorView; nodeLink: (id: string) => string; approval: ReactNode; onStop: () => void }) {
   const name = (pipe: string) => view.pipeline?.pipes.find((p) => p.id === pipe)?.name ?? pipe
+  const title = (node: string) => view.nodes.find((n) => n.id === node)?.title ?? node
+  // A thrower paused on its concern, on each node it covers (decided 2026-12-10: a line in the body)
+  const paused = (view.strip?.segments ?? []).filter((s) => s.state === 'paused' && s.pausedOn)
   const opening = view.conversations[0]?.turns[0]
   // A new root's explanation is its first message, which is also its first conversation's opening turn: show it once
   const explanationIsOpening = Boolean(opening && opening.who === 'you' && opening.text.trim() === view.explanation.trim())
@@ -96,7 +100,33 @@ function Body({ view, nodeLink, approval, onStop }: { view: EndeavorView; nodeLi
           <Markdown text={a.text || '(empty)'} />
         </div>
       ))}
-      {view.elsewhere && (
+      {paused.map((s) => (
+        <p key={`paused ${s.pipe}`} className="text-sm text-text-muted">
+          {name(s.pipe)} paused on{' '}
+          <Link to={nodeLink(s.pausedOn!)} viewTransition className="underline hover:text-text">
+            {title(s.pausedOn!)}
+          </Link>
+          {s.unit && unitTop(s.unit) !== view.id && (
+            <>
+              ; the run is on{' '}
+              <Link to={nodeLink(unitTop(s.unit))} viewTransition className="underline hover:text-text">
+                {title(unitTop(s.unit))}
+              </Link>
+              ’s card
+            </>
+          )}
+          .
+        </p>
+      ))}
+      {(view.strip?.holding ?? []).map((h) => (
+        <p key={`holding ${h.pipe} ${h.unit}`} className="text-sm text-text-muted">
+          Holding up {name(h.pipe)}:{' '}
+          <Link to={nodeLink(unitTop(h.unit))} viewTransition className="underline hover:text-text">
+            {title(unitTop(h.unit))}
+          </Link>
+        </p>
+      ))}
+      {view.elsewhere && view.elsewhere.label && !paused.some((s) => s.pipe === view.elsewhere!.pipe) && (
         <p className="text-sm text-text-muted">
           {view.elsewhere.label}: the run is on{' '}
           <Link to={nodeLink(view.elsewhere.top)} viewTransition className="underline hover:text-text">
@@ -139,6 +169,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [overriding, setOverriding] = useState<string | null>(null)
+  const [sendingBack, setSendingBack] = useState(false)
   // The pane stays mounted across a tree's nodes: a press's state belongs to the node it was on
   useEffect(() => {
     setBusy(null)
@@ -221,6 +252,8 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
         ? 'Continue or Abort the step first'
         : pipeRun?.waitingFor === 'accept'
       ? `Decline ${pipeName(pipeRun.pipe)}: say what to change`
+      : pipeRun?.status === 'paused' && pipeRun.pausedOn
+        ? `${pipeName(pipeRun.pipe)} is paused: it carries on by itself`
       : pipeRun
         ? 'Reply'
         : messageStart
@@ -234,7 +267,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
       offer={pipeRun.offer.commit ?? pipeRun.offer.summary}
       busy={busy === 'accept'}
       onAccept={act('accept', () => api.accept(project.dir, id))}
-      onDecline={() => document.querySelector<HTMLTextAreaElement>('[data-message-input]')?.focus()}
+      onDecline={() => (pipeRun.kind === 'agent' ? document.querySelector<HTMLTextAreaElement>('[data-message-input]')?.focus() : setSendingBack(true))}
     />
   ) : null
   const mapNodes: TreeMapNode[] = view.nodes.map((node) => ({
@@ -292,6 +325,19 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
                 if (rule) void act(`Override ${rule}`, () => api.override(project.dir, id, rule, reason))()
               }}
             />
+            {pipeRun && (
+              <SendBackDialog
+                open={sendingBack}
+                pipeName={pipeLabel}
+                pipes={(view.pipeline?.pipes ?? []).slice(0, Math.max(0, (view.pipeline?.pipes ?? []).findIndex((p) => p.id === pipeRun.pipe)))}
+                nodes={view.nodes.filter((n) => (pipeRun.unit.includes('@') ? n.id === unitTop(pipeRun.unit) || n.id.startsWith(unitTop(pipeRun.unit) + '.') : n.id === pipeRun.unit)).map((n) => ({ id: n.id, title: n.title }))}
+                onClose={() => setSendingBack(false)}
+                onSend={(pipe, nodes, text) => {
+                  setSendingBack(false)
+                  void act('Send back', () => api.sendBack(project.dir, id, pipe, nodes, text))()
+                }}
+              />
+            )}
             {actionError && <p className="text-sm text-error">{actionError}</p>}
           </Endeavor>
         }

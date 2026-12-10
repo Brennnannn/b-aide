@@ -3,12 +3,13 @@ import type { DialogueTurn } from '../../shared/api-types'
 import { cardRun, unitTop, type PipeStart } from '../../shared/node-state'
 import { agenticRulesFor, SIGN_OFF, type AgentPipe, type MechanicalPipe } from '../../shared/pipeline'
 import { emit } from '../events'
-import { git, gitMaybe, showFile } from '../git'
+import { git, gitMaybe, revParse, showFile } from '../git'
 import { readState, runKey, updateState, type PipeRunRecord } from '../state'
 import { parseTree, rootOf, type Tree } from '../endeavors/format'
 import { approvalsOn, rootPipeline, stateBranch } from '../endeavors/states'
-import { appendTurn, artifactPath, endeavorWorktree, readConversation, readRootFiles, unitWorktree, yourName } from '../endeavors/store'
-import { ensureUnitWorktree } from './unit-worktree'
+import { appendTurn, artifactPath, endeavorBranch, endeavorWorktree, readConversation, readRootFiles, unitWorktree, yourName } from '../endeavors/store'
+import { ensureUnitWorktree, integrate } from './unit-worktree'
+import { closedConversation, concernUnits, fileChange, nodeChanges, type ThrownConcern } from './concerns'
 import { fill, loadPrompt, templateParts } from '../agents/prompts'
 import { agentName, clearRun, isRunning, onQueued, queueMessage, runAgent, stopRun, type AgentJob, type PipeContext } from '../agents/sessions'
 import { landApproval, onLanded, previewApproval, TipMovedError } from './approvals'
@@ -36,7 +37,8 @@ import { pipeBreadcrumb, pipeTools, unitTreeText } from './tools'
  * of its own (`unit-worktree.ts`). Sign-off comes with chunk 8.
  */
 
-type Trigger = { kind: 'start'; message: boolean } | { kind: 'reply' } | { kind: 'declined' } | { kind: 'retry' } | { kind: 'exit-failed'; text: string }
+/** `note`: B-aide's own message, said as is: a redo's, a resumed thrower's, a concern's target's (chunk 7); `fresh` never resumes a session. */
+type Trigger = { kind: 'start'; message: boolean } | { kind: 'reply' } | { kind: 'declined' } | { kind: 'retry' } | { kind: 'exit-failed'; text: string } | { kind: 'note'; text: string; fresh?: boolean }
 
 /** A pipe's run as code needs it: the pipe's file, its place in the snapshot, the unit, and where it works. */
 type RunContext = {
@@ -48,6 +50,8 @@ type RunContext = {
   index: number
   /** Where it works: a consolidated unit's own worktree, else the root's. */
   worktree: string
+  /** Its worktree's key: the unit, or a redo's own beside a paused thrower (`<unit>+<pipe>`). */
+  space: string
   /** `B_AIDE_ARTIFACT`: the file holding the unit's work. */
   artifact: string
   tree: Tree
@@ -72,8 +76,16 @@ async function runContext(dir: string, pipeId: string, unit: string, starting = 
   if (pipe.kind === 'sign-off') throw new Error(`${step.name} is Sign-off; B-aide can't run it yet.`)
   if (!tree.nodes.has(unitTop(unit))) throw new Error(`No node ${unitTop(unit)}.`)
   if (!endeavorWorktree(dir, root)) throw new Error(`${root} has no endeavor worktree.`)
-  // A consolidated unit works in a worktree of its own, forked at its first run (decided 2026-12-09)
-  const worktree = unit.includes('@') ? (starting ? await ensureUnitWorktree(dir, unit) : unitWorktree(dir, unit)) : endeavorWorktree(dir, root)
+  // A consolidated unit works in a worktree of its own, forked at its first run (decided 2026-12-09);
+  // a run beside a paused thrower that holds it gets one of its own, off the tip (decided 2026-12-10)
+  const state = readState(dir)
+  let space = state.pipeRuns[runKey(pipeId, unit)]?.space
+  if (!space && starting && unit.includes('@')) {
+    const held = Object.values(state.pipeRuns).some((r) => r.unit === unit && r.pipe !== pipeId && r.status === 'paused')
+    space = held && unitWorktree(dir, unit) ? `${unit}+${pipeId}` : unit
+  }
+  space ??= unit
+  const worktree = unit.includes('@') ? (starting ? await ensureUnitWorktree(dir, space) : unitWorktree(dir, space)) : endeavorWorktree(dir, root)
   if (!worktree) throw new Error(`${unit} has no worktree.`)
   const start = pipeline.state?.starts.find((s) => s.pipe === pipeId && s.unit === unit)
   // The nodes it covers: the run's own once it has one, else its batch (or the whole unit, pressed again on a unit it approved)
@@ -86,6 +98,7 @@ async function runContext(dir: string, pipeId: string, unit: string, starting = 
     settings: { snapshot: pipeline.snapshot, approves: step.approves, nodePipe: step.appliesTo === 'node', consolidated: unit.includes('@') },
     index,
     worktree,
+    space,
     artifact: await artifactPath(dir, unit),
     tree,
     start,
@@ -137,12 +150,12 @@ async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
   /** Your message is said as the message itself; the conversation shows everything before it. */
   const split = (turns: DialogueTurn[]) => {
     const last = turns[turns.length - 1]
-    const yours = trigger.kind !== 'retry' && trigger.kind !== 'exit-failed' && !(trigger.kind === 'start' && !trigger.message) && last?.who === 'you' ? last : undefined
+    const yours = trigger.kind !== 'retry' && trigger.kind !== 'exit-failed' && trigger.kind !== 'note' && !(trigger.kind === 'start' && !trigger.message) && last?.who === 'you' ? last : undefined
     return { earlier: yours ? turns.slice(0, -1) : turns, yours }
   }
   const message = (parts: Record<string, string>, yours: DialogueTurn | undefined) => {
     if (trigger.kind === 'retry') return fill(parts['5d'] ?? '', { name })
-    if (trigger.kind === 'exit-failed') return trigger.text
+    if (trigger.kind === 'exit-failed' || trigger.kind === 'note') return trigger.text
     if (trigger.kind === 'declined') return `${fill(parts['5c'] ?? '', { name })}\n\n${yours?.text ?? ''}`.trim()
     if (yours) return yours.text
     return trigger.kind === 'reply' ? fill(parts['5b'] ?? '', { name }) : fill(parts['5a'] ?? '', { name })
@@ -163,7 +176,7 @@ async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
     claudeMd: true,
     maxTurns: Math.min(pipe.maxTurns.cap, pipe.maxTurns.base + pipe.maxTurns.perNode * context.nodes.length),
     tools: pipeTools(ctx.settings),
-    forceFresh: editedByHand,
+    forceFresh: editedByHand || (trigger.kind === 'note' && Boolean(trigger.fresh)),
     fresh: async () => {
       const parts = templateParts('pipe.first-message')
       const artifact = await incomingArtifact(ctx)
@@ -207,7 +220,7 @@ async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
         }
       })
       if (landed) return
-      const concern = session.turn.concern as { self?: boolean; pausedOn?: string } | undefined
+      const concern = session.turn.concern as ThrownConcern | undefined
       if (end.outcome === 'success' && !session.turn.replied && !session.turn.offered && !concern) {
         // It ended without a word: say so in the conversation rather than leave your message unanswered in silence
         appendTurn(dir, ctx.tree, context.unit, pipe.id, { name: 'B-aide', text: 'The run ended without replying or offering its approval. Write again, or press Retry.' })
@@ -226,6 +239,8 @@ async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
           delete r.waitingFor
         }
       })
+      // The thrower is paused now: its concern goes to the target
+      if (concern?.pausedOn) await deliverConcern(dir, key, concern)
     },
   }
 }
@@ -244,6 +259,8 @@ async function launch(ctx: RunContext, trigger: Trigger, how: 'auto' | 'retry' =
     delete r.waitingFor
     delete r.pausedOn
     delete r.offer
+    if (ctx.space !== ctx.context.unit) r.space = ctx.space
+    if (ctx.start?.redo) r.redo = true
     s.pipeRuns[key] = r
   })
   clearRun(ctx.dir, key)
@@ -260,7 +277,7 @@ async function noteBase(ctx: RunContext) {
   updateState(ctx.dir, (s) => {
     const r = s.pipeRuns[key]
     if (r) r.base = base
-    else s.pipeRuns[key] = { pipe: ctx.pipe.id, unit: ctx.context.unit, root: ctx.root, nodes: ctx.context.nodes, status: 'running', base }
+    else s.pipeRuns[key] = { pipe: ctx.pipe.id, unit: ctx.context.unit, root: ctx.root, nodes: ctx.context.nodes, status: 'running', base, ...(ctx.space !== ctx.context.unit ? { space: ctx.space } : {}), ...(ctx.start?.redo ? { redo: true } : {}) }
   })
 }
 
@@ -268,7 +285,8 @@ const exitRunOf = (ctx: RunContext): ExitRun => ({
   dir: ctx.dir,
   root: ctx.root,
   worktree: ctx.worktree,
-  port: readState(ctx.dir).worktrees[ctx.context.unit.includes('@') ? ctx.context.unit : ctx.root]?.port,
+  port: readState(ctx.dir).worktrees[ctx.context.unit.includes('@') ? ctx.space : ctx.root]?.port,
+  space: ctx.space,
   pipe: { id: ctx.pipe.id, name: ctx.context.name },
   unit: ctx.context.unit,
   nodes: ctx.context.nodes,
@@ -312,6 +330,8 @@ export async function startPipe(dir: string, pipeId: string, unit: string, text:
       return
     }
     if (message) appendTurn(dir, ctx.tree, unit, pipeId, { name: await yourName(dir), text: message })
+    // A redo after a concern: its earlier work and what changed upstream, in a fresh session (it may work in a worktree of its own)
+    if (start.redo && !message) return await launch(ctx, { kind: 'note', text: await redoText(ctx), fresh: true })
     await launch(ctx, { kind: 'start', message: Boolean(message) })
   } finally {
     busy.delete(key)
@@ -556,11 +576,16 @@ export async function autoStart(dir: string, root: string) {
   for (const start of pipeline.state.starts) {
     const step = pipeline.snapshot.pipes.find((p) => p.id === start.pipe)
     // Sign-off is built in and runs from chunk 8: until then it doesn't start by itself
-    if (!start.startable || step?.starts !== 'automatically' || step.id === SIGN_OFF) continue
+    // A redo starts by itself whatever its Starts says (decided 2026-12-07)
+    if (!start.startable || (step?.starts !== 'automatically' && !start.redo) || step?.id === SIGN_OFF) continue
     await startPipe(dir, start.pipe, start.unit, undefined, 'auto').catch((error: unknown) => {
       console.error(`Couldn't start ${start.pipe} on ${start.unit}:`, error)
       couldntStart(dir, start.pipe, start.unit, error)
     })
+  }
+  // Paused throwers whose concern is settled carry on
+  for (const resume of pipeline.state.resumes) {
+    await resumeRun(dir, resume.pipe, resume.unit).catch((error: unknown) => console.error(`Couldn't resume ${resume.pipe} on ${resume.unit}:`, error))
   }
 }
 
@@ -603,7 +628,12 @@ export async function nodeMessage(dir: string, id: string, text: string) {
     const record = readState(dir).pipeRuns[runKey(run.pipe, run.unit)]
     if (record?.procedure?.at === 'pipe' || record?.problem) throw new Error('A mechanical pipe takes no messages: answer it with its buttons.')
     if (run.state === 'waiting' && run.waitingFor === 'continue') throw new Error('Continue or Abort its confirm step first.')
-    if (run.state === 'waiting' && run.waitingFor === 'accept') return declineOffer(dir, run.pipe, run.unit, text)
+    if (run.state === 'waiting' && run.waitingFor === 'accept') {
+      if (snapshot?.pipes.find((p) => p.id === run.pipe)?.kind !== 'agent') throw new Error('This pipe has no agent to read your words: Decline it and pick where to send it back.')
+      return declineOffer(dir, run.pipe, run.unit, text)
+    }
+    // A thrower paused on its concern resumes by itself once the concern is settled (chunk 7)
+    if (run.state === 'paused' && record?.concern) throw new Error(`${snapshot?.pipes.find((p) => p.id === run.pipe)?.name ?? run.pipe} is paused on its concern; it carries on by itself once that’s settled.`)
     return replyToRun(dir, run.pipe, run.unit, text)
   }
   // A mechanical pipe takes no message: your words start the earliest agent pipe your press works for
@@ -618,6 +648,13 @@ export async function nodeStart(dir: string, id: string, pipeId: string) {
   const start = (await onNode(dir, id)).starts.find((s) => s.pipe === pipeId)
   if (!start) throw new Error(`${pipeId} can't start here now.`)
   return startPipe(dir, pipeId, start.unit, undefined, 'you')
+}
+
+/** Decline on a pipe with no agent: sent back, as a concern, to the earlier pipe you pick. */
+export async function nodeSendBack(dir: string, id: string, targetPipe: string, nodes: string[], text: string) {
+  const { run } = await onNode(dir, id)
+  if (!run?.unit || run.waitingFor !== 'accept') throw new Error('Nothing here is waiting for your Accept.')
+  return declineAsConcern(dir, run.pipe, run.unit, targetPipe, nodes, text)
 }
 
 export async function nodeAccept(dir: string, id: string) {
@@ -655,4 +692,181 @@ export async function startFirstPipe(dir: string, root: string, message: string)
   const { starts } = await onNode(dir, root)
   const start = starts[0]
   if (start) await startPipe(dir, start.pipe, start.unit, message, 'you')
+}
+
+// ---- Concerns, redo and resume (planning/pipeline-build.md, chunk 7) ----
+
+/**
+ * The thrower is paused: its concern is recorded (with the endeavor tip, what changed is diffed
+ * from there), and the target's run starts on each unit with the reason as its message (decided
+ * 2026-12-10), unless the count reached the escalation threshold, when it waits on your reply.
+ * A mechanical target runs its steps again.
+ */
+async function deliverConcern(dir: string, throwerKey: string, concern: ThrownConcern) {
+  const record = readState(dir).pipeRuns[throwerKey]
+  if (!record) return
+  const at = await revParse(dir, endeavorBranch(record.root))
+  updateState(dir, (s) => {
+    const r = s.pipeRuns[throwerKey]
+    if (!r) return
+    r.status = 'paused'
+    r.pausedOn = concern.pausedOn
+    delete r.waitingFor
+    r.concern = { pipe: concern.pipe, units: concern.units, nodes: concern.nodes, reason: concern.reason, at: at ?? '', ...(concern.input ? { input: true } : {}) }
+  })
+  emit({ type: 'endeavor', project: dir, root: record.root })
+  if (concern.escalated) return
+  const name = await yourName(dir)
+  for (const unit of concern.units) {
+    const key = runKey(concern.pipe, unit)
+    if (isRunning(dir, key)) continue // it reads the reason with its next turn
+    try {
+      if (concern.input) {
+        updateState(dir, (s) => {
+          s.pipeRuns[key] = { ...(s.pipeRuns[key] ?? { pipe: concern.pipe, unit, root: record.root, nodes: [], status: 'running' }), input: true }
+        })
+      }
+      const ctx = await runContext(dir, concern.pipe, unit, true)
+      if (ctx.pipe.kind === 'mechanical') {
+        void startMechanical(ctx)
+        continue
+      }
+      const text = fill(templateParts('pipe.first-message')['9'] ?? '', { thrower: concern.by, name })
+      void launch(ctx, { kind: 'note', text }).catch((error: unknown) => couldntStart(dir, concern.pipe, unit, error))
+    } catch (error) {
+      couldntStart(dir, concern.pipe, unit, error)
+    }
+  }
+}
+
+/** The paused thrower a redo of this pipe on this unit is for: its target is earlier, it's later, and it holds the unit's nodes. */
+function throwerFor(ctx: RunContext): PipeRunRecord | undefined {
+  const order = ctx.settings.snapshot.pipes.map((p) => p.id)
+  return Object.values(readState(ctx.dir).pipeRuns).find(
+    (r) =>
+      r.root === ctx.root &&
+      r.status === 'paused' &&
+      r.concern &&
+      order.indexOf(r.concern.pipe) < ctx.index &&
+      ctx.index < order.indexOf(r.pipe) &&
+      (r.unit === ctx.context.unit || r.nodes.some((n) => ctx.start?.nodes.includes(n))),
+  )
+}
+
+const pipeName = (ctx: RunContext, id: string) => ctx.settings.snapshot.pipes.find((p) => p.id === id)?.name ?? id
+
+/** Where a concern was thrown, in words: its nodes' titles, or the unit's top. */
+const concernWhere = (ctx: RunContext, concern: NonNullable<PipeRunRecord['concern']>) =>
+  concern.nodes.length ? concern.nodes.map((n) => ctx.tree.nodes.get(n)?.title ?? n).join(', ') : `${ctx.tree.nodes.get(unitTop(concern.units[0] ?? ''))?.title ?? concern.units[0]}`
+
+/** A redo's message (part 7): its earlier work as it last approved it, and what changed upstream since. */
+async function redoText(ctx: RunContext): Promise<string> {
+  const { dir, root } = ctx
+  const thrower = throwerFor(ctx)
+  const tip = (await revParse(dir, endeavorBranch(root)))!
+  const approvals = await approvalsOn(dir, await stateBranch(dir, root), root)
+  const last = approvals.find((a) => a.pipe === ctx.pipe.id && a.unit === ctx.context.unit)
+  const from = last?.commit ?? thrower?.concern?.at ?? tip
+  let earlier = 'Your earlier work is the unit as it stands in your worktree.'
+  if (ctx.context.unit.includes('@')) {
+    const file = last ? await showFile(dir, last.commit, ctx.artifact) : null
+    if (file !== null) earlier = `Your earlier artifact, \`${ctx.artifact}\`, as you last approved it (your worktree holds it as it is now):\n\n${file}`
+  }
+  const changes = [await nodeChanges(dir, root, from, tip, ctx.start?.nodes ?? ctx.context.nodes), ctx.context.unit.includes('@') ? await fileChange(dir, from, tip, ctx.artifact) : '']
+    .filter(Boolean)
+    .join('\n\n')
+  return fill(templateParts('pipe.first-message')['7'] ?? '', {
+    thrower: thrower ? pipeName(ctx, thrower.pipe) : 'A later pipe',
+    target: thrower?.concern ? pipeName(ctx, thrower.concern.pipe) : 'an earlier pipe',
+    where: thrower?.concern ? concernWhere(ctx, thrower.concern) : 'its nodes',
+    name: await yourName(dir),
+    earlier,
+    changes: changes || '(Nothing in the nodes’ text changed.)',
+  })
+}
+
+/**
+ * A paused thrower carries on (decided 2026-12-10): its batch grows to its unit's nodes as they
+ * are now, a consolidated unit's worktree takes the endeavor tip in at once, and its message
+ * (part 8) has the conversations that settled its concern and what changed since it threw it. A
+ * mechanical thrower runs its steps again.
+ */
+export async function resumeRun(dir: string, pipeId: string, unit: string) {
+  const key = runKey(pipeId, unit)
+  const guard = `${dir}|${key}|resume`
+  if (busy.has(guard)) return
+  const record = readState(dir).pipeRuns[key]
+  if (!record?.concern || record.status !== 'paused') return
+  busy.add(guard)
+  try {
+    const concern = record.concern
+    const ctx = await runContext(dir, pipeId, unit)
+    if (ctx.pipe.kind === 'mechanical') return await startMechanical(ctx)
+    const nodes = ctx.start?.nodes.length ? ctx.start.nodes : record.nodes
+    const grown = nodes.filter((n) => !record.nodes.includes(n))
+    let conflict = ''
+    if (unit.includes('@')) {
+      const integrated = await integrate(dir, ctx.space)
+      if (integrated.kind === 'conflict') conflict = integrated.text.replace(/^Nothing was offered: /, '')
+    }
+    const tip = (await revParse(dir, endeavorBranch(ctx.root)))!
+    const settled: string[] = []
+    for (const u of concern.units) {
+      const text = await closedConversation(dir, u, concern.pipe, concern.at)
+      if (text) settled.push(`${pipeName(ctx, concern.pipe)}’s conversation on ${ctx.tree.nodes.get(unitTop(u))?.title ?? u}, as its approval closed it:\n\n<conversation>\n${text.trim()}\n</conversation>`)
+    }
+    const changes = [
+      await nodeChanges(dir, ctx.root, concern.at, tip, nodes),
+      unit.includes('@') ? await fileChange(dir, concern.at, tip, ctx.artifact) : '',
+      grown.length ? `Your batch has grown by ${grown.map((n) => `${ctx.tree.nodes.get(n)?.title ?? n} (${n})`).join(', ')}: build them too.` : '',
+      conflict ? `Taking the endeavor branch into your worktree conflicted: ${conflict}` : '',
+    ].filter(Boolean)
+    const text = fill(templateParts('pipe.first-message')['8'] ?? '', {
+      target: pipeName(ctx, concern.pipe),
+      where: concernWhere(ctx, concern),
+      settled: settled.join('\n\n') || `${pipeName(ctx, concern.pipe)} approved its work unchanged.`,
+      changes: changes.length ? `What changed upstream:\n\n${changes.join('\n\n')}` : 'Nothing upstream changed.',
+    })
+    updateState(dir, (s) => {
+      const r = s.pipeRuns[key]
+      if (!r) return
+      r.nodes = nodes
+      delete r.concern
+      delete r.pausedOn
+    })
+    ctx.context.nodes = nodes
+    await launch(ctx, { kind: 'note', text })
+  } finally {
+    busy.delete(guard)
+  }
+}
+
+/**
+ * Decline on a pipe with no agent (pipeline.md, Left before it's fully designed A, decided
+ * 2026-12-10): a concern you throw. You pick the earlier pipe and, optionally, nodes; your words
+ * are its reason. The declined pipe pauses as its thrower.
+ */
+export async function declineAsConcern(dir: string, pipeId: string, unit: string, targetPipe: string, nodes: string[], text: string) {
+  const words = text.trim()
+  if (!words) throw new Error('Say what to change: your words go to the pipe you send it back to.')
+  const key = runKey(pipeId, unit)
+  const record = readState(dir).pipeRuns[key]
+  if (record?.status !== 'waiting' || record.waitingFor !== 'accept') throw new Error('Nothing is waiting for your Accept there.')
+  const ctx = await runContext(dir, pipeId, unit)
+  if (ctx.pipe.kind === 'agent') throw new Error(`${ctx.context.name} has an agent: your Decline goes to it.`)
+  const step = ctx.settings.snapshot.pipes.find((p) => p.id === targetPipe)
+  const at = ctx.settings.snapshot.pipes.findIndex((p) => p.id === targetPipe)
+  if (!step || at >= ctx.index) throw new Error(`Pick an earlier pipe than ${ctx.context.name}.`)
+  for (const n of nodes) if (!ctx.tree.nodes.has(n)) throw new Error(`No node ${n}.`)
+  if (step.appliesTo === 'node' && !nodes.length) throw new Error(`${step.name} works on single nodes: pick the nodes.`)
+  const found = await concernUnits(dir, ctx.root, step, nodes, unit)
+  if ('problem' in found) throw new Error(found.problem)
+  const name = await yourName(dir)
+  for (const u of found.units) appendTurn(dir, ctx.tree, u, step.id, { name, text: words })
+  await gitMaybe(dir, ['update-ref', '-d', `refs/b-aide/offers/${pipeId}/${unit.replace('@', '/')}`])
+  updateState(dir, (s) => {
+    const r = s.pipeRuns[key]
+    if (r) delete r.offer
+  })
+  await deliverConcern(dir, key, { pipe: step.id, units: found.units, nodes, reason: words, by: `${name}, declining ${ctx.context.name},`, ...(found.input ? { input: true } : {}), pausedOn: nodes[0] ?? unitTop(found.units[0]!) })
 }

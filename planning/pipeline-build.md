@@ -213,6 +213,17 @@ Run them in order unless "Can run beside" says otherwise. Each chunk lists the p
 - `throw_concern` at an earlier pipe and nodes, or at self. The thrower pauses with its worktree kept. Once the target approves again, every pipe in between redoes as a patch and starts automatically: unchanged needs no Accept, a changed artifact waits for Accept with its diff. The thrower then resumes with the diffs.
 - A concern that brings its own input. Decline on an agentless pipe is a concern whose target you pick. Concern counts toward escalation. The "Holding up <pipe>" mark and the paused label.
 - **Done when:** the doc's Refunds walkthroughs work end to end on the scratch project: an Answer change mid-Build, and a Split mid-Build.
+- **Decided before building (2026-12-10, your calls):**
+  - **A redo on a unit whose worktree a paused thrower holds gets a worktree of its own.** Scope and Build share the unit `<top>@scope`; while Build is paused its worktree stays untouched, and Scope's redo works in a short-lived worktree forked from the endeavor tip, removed once Scope lands.
+  - **An unchanged redo needs no Accept**: if the redo's work equals the tip's, it lands at once as an approval commit with no file changes, naming its batch, so those nodes are current again. No special rule for current.
+  - **A paused thrower doesn't hold its nodes against the pipes from its target down to the one before it** (its whole batch, not only the concern's nodes). A start of one of those pipes there is a redo: it starts by itself and never asks for your Start. The thrower still holds against itself and every later pipe.
+  - **The thrower resumes** once the concern is settled (no run or open conversation of the target on its nodes), its wait is met again, and nothing in between is going. Its batch grows to the unit's nodes as they are now; the endeavor tip merges into its worktree at once (a conflict goes into its message); its message has the target's closed conversation, each changed node's diff and the artifacts' diffs. If the target approved unchanged, it resumes at once with the target's words.
+  - **A concern runs its target's agent at once**, with the reason as its message (Dialogue's agent answers it and asks you; Build fixes); a mechanical target runs its steps again.
+  - **A concern can target any earlier pipe**: node pipes on nodes, a consolidation or artifact pipe on the unit holding the named nodes, or the thrower's own unit with no nodes. With no nodes, the concern brings its own input: the target runs on the thrower's unit and its approval names no node.
+  - **Decline on an agentless pipe** opens a `<dialog>`: the earlier pipe to send it back to, optional nodes, and your words; the declined pipe pauses as the thrower. Built now, fully tested with Sign-off in chunk 8.
+  - **Concerns count toward escalation** per thrower, target pipe and unit, on the thrower's record until its approval lands. At `escalateAfter`, the target doesn't run: B-aide writes a turn in its conversation and it waits for your reply. No other button.
+  - **On the card:** a body line, "Build paused on [Refund emails]" on the thrower's nodes, and "Holding up Build: [Notes app]" on the target node.
+  - **The test runs for real:** reopen a Dialogue to agree an Answer that can't be built, Start Scope, and let Build throw.
 
 ### 8. Sign-off, after the merge, and pipelines per root
 

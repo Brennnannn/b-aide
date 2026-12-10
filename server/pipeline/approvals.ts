@@ -35,6 +35,10 @@ export type ApprovalDraft = {
   alreadyCurrent: boolean
   /** Your overrides of its mechanical rules, recorded as `B-aide-Override: <rule> (<reason>)` (rules.md, When review fails). */
   overrides?: { rule: string; reason: string }[]
+  /** Its worktree's key, when it isn't the unit's own (a redo beside a paused thrower). */
+  space?: string
+  /** A run on a concern's own input (a fix): its approval names no node, so it makes nothing stale. */
+  noNodes?: boolean
 }
 
 /** Landed: the approval commit, or `null` when the artifact was unchanged and made none. */
@@ -85,11 +89,11 @@ async function buildOn(draft: ApprovalDraft, worktree: string, tip: string, prev
     const saved = await commitTree(dir, tip, [{ path: conversation, content: conversationText }], commitMessage(`Conversation: ${draft.pipe.name} on ${title}`, { agent: draft.agent }))
     if (saved) parent = saved
   }
-  const message = commitMessage(draft.subject, { body: draft.summary, trailers: [...approvalTrailers(draft.pipe.id, draft.unit, draft.nodes), ...(draft.overrides ?? []).map((o) => `B-aide-Override: ${o.rule} (${o.reason.replace(/\s+/g, ' ').trim()})`)], agent: draft.agent })
+  const message = commitMessage(draft.subject, { body: draft.summary, trailers: [...approvalTrailers(draft.pipe.id, draft.unit, draft.noNodes ? [] : draft.nodes), ...(draft.overrides ?? []).map((o) => `B-aide-Override: ${o.rule} (${o.reason.replace(/\s+/g, ' ').trim()})`)], agent: draft.agent })
   const close = async () => (conversationText !== null ? await commitTree(dir, parent, [{ path: conversation, content: null }], commitMessage(`Close conversation: ${draft.pipe.name} on ${title}`, { agent: draft.agent })) : null)
 
   if (draft.unit.includes('@')) {
-    const { tree, head } = await workTree(dir, draft.unit)
+    const { tree, head } = await workTree(dir, draft.space ?? draft.unit)
     if (!preview && (await gitMaybe(dir, ['merge-base', '--is-ancestor', tip, head])) === null) throw new TipMovedError(draft.unit)
     const contentChanged = tree !== (await git(dir, ['rev-parse', `${tip}^{tree}`]))
     if (!contentChanged && draft.alreadyCurrent) return { last: await close(), approval: null }
@@ -110,6 +114,21 @@ async function buildOn(draft: ApprovalDraft, worktree: string, tip: string, prev
 }
 
 /**
+ * Whether the run's work changes nothing on the endeavor tip: a consolidated unit's worktree
+ * tree equals the tip's, or a node unit's files are as the tip has them. A redo that changes
+ * nothing lands without your Accept (decided 2026-12-10).
+ */
+export async function changesNothing(draft: ApprovalDraft): Promise<boolean> {
+  const tip = await revParse(draft.dir, endeavorBranch(draft.root))
+  if (!tip) return false
+  if (draft.unit.includes('@')) return (await workTree(draft.dir, draft.space ?? draft.unit)).tree === (await git(draft.dir, ['rev-parse', `${tip}^{tree}`]))
+  const worktree = endeavorWorktree(draft.dir, draft.root)
+  if (!worktree) return false
+  const files = runFiles(draft.dir, draft.root, worktree, conversationPath(draft.dir, draft.unit, draft.pipe.id).rel)
+  return (await commitTree(draft.dir, tip, files.map((f) => ({ path: f, content: contentOf(worktree, f) })), 'probe')) === null
+}
+
+/**
  * The approval as it would land now, for the approval view while it waits for your Accept. Kept
  * under `refs/b-aide/offers/<pipe>/<unit>` so git doesn't collect it.
  */
@@ -119,7 +138,7 @@ export async function previewApproval(draft: ApprovalDraft): Promise<{ commit: s
   const tip = await revParse(draft.dir, endeavorBranch(draft.root))
   if (!tip) throw new Error(`${endeavorBranch(draft.root)} doesn't exist.`)
   // A unit's own worktree shows its work against the tip it last took in
-  const base = draft.unit.includes('@') ? await git(draft.dir, ['merge-base', tip, (await workTree(draft.dir, draft.unit)).head]) : tip
+  const base = draft.unit.includes('@') ? await git(draft.dir, ['merge-base', tip, (await workTree(draft.dir, draft.space ?? draft.unit)).head]) : tip
   const { approval } = await buildOn(draft, worktree, base, true)
   if (approval) await git(draft.dir, ['update-ref', offerRef(draft.pipe.id, draft.unit), approval])
   return { commit: approval, base }
@@ -149,7 +168,7 @@ export async function landApproval(draft: ApprovalDraft): Promise<Landed> {
         if (attempt < 3) continue
         throw new Error(`${branch} kept moving while B-aide landed ${draft.pipe.name}'s approval. Accept again.`)
       }
-      if (approval && draft.unit.includes('@')) await afterUnitLanding(dir, draft.unit, approval, last)
+      if (approval && draft.unit.includes('@')) await afterUnitLanding(dir, draft.space ?? draft.unit, approval, last)
       else await git(worktree, ['reset', '--quiet'])
     }
     rmSync(path.join(worktree, conversation), { force: true })
@@ -167,6 +186,8 @@ export async function landApproval(draft: ApprovalDraft): Promise<Landed> {
 /** A consolidated unit's worktree goes once no pipe after this one acts on that unit (the next isn't an artifact pipe). */
 async function dropFinishedUnit(draft: ApprovalDraft) {
   if (!draft.unit.includes('@')) return
+  // A redo's worktree of its own goes as soon as it lands: the thrower's stays
+  if (draft.space && draft.space !== draft.unit) return removeUnitWorktree(draft.dir, draft.space)
   const { tree } = await loadTree(draft.dir, draft.root)
   const { snapshot } = await readSnapshot(draft.dir, draft.root, tree.nodes.get(draft.root)?.pipeline)
   const pipes = snapshot?.pipes ?? []

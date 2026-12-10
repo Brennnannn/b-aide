@@ -35,7 +35,10 @@ Every run ends in one of three ways:
   you as your next message, and you carry on.
 - **`throw_concern`**: something your work depends on is wrong. Name the pipe that made it
   (an earlier one, or yours) and the nodes, with what you found and why it matters; the user
-  settles it there. With target `"self"`, you ask the user here and wait for the answer.
+  settles it there. Your run pauses with its work kept; once that pipe approves again and
+  the pipes between have redone their work, you resume with what changed. Naming no nodes
+  sends your reason to that pipe as the input of a run of its own on your unit (a fix). With
+  target `"self"`, you ask the user here and wait for the answer.
 - **Neither**: your run ends waiting on the user. Say what you need with `reply` first: your
   turn is the question, and the user's answer is your next message.
 
