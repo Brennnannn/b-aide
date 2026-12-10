@@ -176,7 +176,8 @@ async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
     claudeMd: true,
     maxTurns: Math.min(pipe.maxTurns.cap, pipe.maxTurns.base + pipe.maxTurns.perNode * context.nodes.length),
     tools: pipeTools(ctx.settings),
-    forceFresh: editedByHand || (trigger.kind === 'note' && Boolean(trigger.fresh)),
+    // A Start is a new run on the unit as its files are now: a warm session from an earlier run would carry its stale context (found 2026-12-10)
+    forceFresh: editedByHand || trigger.kind === 'start' || (trigger.kind === 'note' && Boolean(trigger.fresh)),
     fresh: async () => {
       const parts = templateParts('pipe.first-message')
       const artifact = await incomingArtifact(ctx)
@@ -433,6 +434,11 @@ export function stopPipeRun(dir: string, pipeId: string, unit: string) {
 /** A mechanical pipe's run: its rules planned on the record, then its steps, in the background. */
 async function startMechanical(ctx: RunContext) {
   const key = runKey(ctx.pipe.id, ctx.context.unit)
+  // On a consolidated unit its steps run on the work as the endeavor branch has it now (found 2026-12-10: a resumed one checked stale code)
+  if (ctx.context.unit.includes('@')) {
+    const integrated = await integrate(ctx.dir, ctx.space)
+    if (integrated.kind === 'conflict') throw new Error(integrated.text.replace(/^Nothing was offered: /, ''))
+  }
   updateState(ctx.dir, (s) => void delete s.pipeRuns[key])
   await noteBase(ctx)
   const record = readState(ctx.dir).pipeRuns[key]!
@@ -720,6 +726,8 @@ async function deliverConcern(dir: string, throwerKey: string, concern: ThrownCo
   for (const unit of concern.units) {
     const key = runKey(concern.pipe, unit)
     if (isRunning(dir, key)) continue // it reads the reason with its next turn
+    // A target with no run going starts a new one: fresh, as a Start is
+    const fresh = !readState(dir).pipeRuns[key]
     try {
       if (concern.input) {
         updateState(dir, (s) => {
@@ -728,11 +736,11 @@ async function deliverConcern(dir: string, throwerKey: string, concern: ThrownCo
       }
       const ctx = await runContext(dir, concern.pipe, unit, true)
       if (ctx.pipe.kind === 'mechanical') {
-        void startMechanical(ctx)
+        void startMechanical(ctx).catch((error: unknown) => couldntStart(dir, concern.pipe, unit, error))
         continue
       }
       const text = fill(templateParts('pipe.first-message')['9'] ?? '', { thrower: concern.by, name })
-      void launch(ctx, { kind: 'note', text }).catch((error: unknown) => couldntStart(dir, concern.pipe, unit, error))
+      void launch(ctx, { kind: 'note', text, fresh }).catch((error: unknown) => couldntStart(dir, concern.pipe, unit, error))
     } catch (error) {
       couldntStart(dir, concern.pipe, unit, error)
     }

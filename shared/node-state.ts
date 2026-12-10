@@ -285,7 +285,9 @@ export function pipelineState(snapshot: PipelineSnapshot, nodes: StateNode[], ap
       if (approval) return { pipe: pipe.id, state: isCurrent ? 'approved' : 'stale', unit: approval.unit }
       return { pipe: pipe.id, state: 'empty' }
     })
-    const holding = runs.filter((r) => r.status === 'paused' && r.concern?.units.some((u) => unitTop(u) === id)).map((r) => ({ pipe: r.pipe, unit: r.unit }))
+    // Holding up a thrower while its concern's target still has work open here; once it approves, the mark goes
+    const open = (r: RunState, u: string) => runs.some((o) => o !== r && o.pipe === r.concern!.pipe && o.unit === u)
+    const holding = runs.filter((r) => r.status === 'paused' && r.concern?.units.some((u) => unitTop(u) === id && open(r, u))).map((r) => ({ pipe: r.pipe, unit: r.unit }))
     strips.set(id, { segments, label: stripLabel(segments, pipes, title), ...(holding.length ? { holding } : {}) })
   }
 

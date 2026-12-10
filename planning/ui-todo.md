@@ -55,6 +55,16 @@ Built 2026-12-09 (chunk 6 of [pipeline-build.md](pipeline-build.md)), **needs yo
 - **A covered node's card** reads its own step ("Build | Running", then "Build | Complete") and adds one line: "Build running: the run is on [Notes app]’s card", linking there.
 - **To try it:** on the scratch project, root notes-app (pipeline Dialogue, Scope, Build, Sign-off). It's at "Build | Complete" now; to see a run again, press **Start Scope** on Notes app (a re-run of an approved unit), or reopen a node's Dialogue and change its Answer, which makes Scope ring again for the stale nodes.
 
+## Concerns on the card
+
+Built 2026-12-10 (chunk 7 of [pipeline-build.md](pipeline-build.md)), **needs your review**. Where the marks go was your call (a line in the body); the wording is a first cut.
+
+- **The thrower's nodes** read "Build | Paused" (yellow) and add a line: "Build paused on [Storage]", linking to the node the concern waits on, plus "; the run is on [Notes app]’s card" on a node other than the one holding the run. The message box says "Build is paused: it carries on by itself", and refuses a message: the thrower resumes on its own once the concern is settled.
+- **The target node** reads as usual ("Dialogue | Reply", red) and adds "Holding up Build: [Notes app]", linking to the card holding the paused run. It goes once the target approves, while the pipes in between redo.
+- **A redo** (Scope patching its plan for a changed Answer) starts by itself and never rings Start; its card shows it as any run, and the plan's artifact is read from the redo's own worktree while it works. An unchanged plan passes on with no Accept; a changed one waits for **Accept Scope** with the approval view's diff against the plan you accepted before.
+- **Decline on a pipe with no agent** (a mechanical pipe approved by you; Sign-off from chunk 8) opens a native `<dialog>` (`src/components/endeavor/send-back-dialog.tsx`): "Send back to [earlier pipe ▾]", the unit's nodes as optional ticks ("none: your words are a fix of its own"), your words, **Send back**. The fix's run shows on the unit's top node's card.
+- **To try it:** on the scratch project, notes-app. Reopen a node's Dialogue and agree an Answer that claims something false about another node (Export printing an `author` that Storage records), press **Start Scope** on Notes app, Accept, and let Build throw; or press **Start Ship** on Notes app (its snapshot now has Ship, a mechanical pipe approved by you, after Build) and Decline it.
+
 ## Pane layout
 
 `src/components/pane-layout/pane-layout.tsx`, which replaces `WorkPane`. `PaneLayout` takes `left` and `right` and a mode:
