@@ -1,5 +1,6 @@
 /** Types shared by the local API (`server/`) and the app (`src/`). Keep this file free of Node or DOM imports. */
 
+import type { RuleDraft, RuleField, RuleKind } from './rule-draft'
 import type { NodeStrip, PipeStart, PipelineSnapshot, RootPill } from './node-state'
 export type { NodeStrip, PipeStart, PipelineSnapshot, RootPill, Segment, SegmentState, WaitingFor, WaitingItem } from './node-state'
 
@@ -208,7 +209,7 @@ export type EndeavorCost = {
  * What `/api/events` says changed, so the app refetches it: a project's sidebar (roots, layout,
  * drafts), or one root endeavor (any node in it, its Dialogues, its runs).
  */
-export type AppEvent = { type: 'project'; project: string } | { type: 'endeavor'; project: string; root: string }
+export type AppEvent = { type: 'project'; project: string } | { type: 'endeavor'; project: string; root: string } | { type: 'rules'; scope: string }
 
 /** One turn of a Dialogue as its file holds it: who spoke, their text, and a Claude turn's Findings. */
 export type DialogueTurn = { who: 'you' | 'claude' | 'code'; name: string; text: string; findings?: string }
@@ -229,12 +230,24 @@ export type RootSummary = { id: string; title: string; summary: string; pill: Ro
 export type ProjectEndeavors = { layout: LayoutEntry[]; roots: RootSummary[]; drafts: DraftEntry[]; pipelines: PipelineRef[] }
 
 /**
- * A run's suggested rule change (planning/pipeline-build.md, Agent tools: `suggest_change`): change
- * the rule `name` of `type`, or add a new one when `name` is left out. `state` is code's: `open`
- * until you act; `accepted` while the legislator has it; `done` once its change is saved;
- * `declined` when you Dismiss it. Samples only until chunks 9 and 11.
+ * A run's suggestion (planning/conceptual/pipeline.md, The routes in: `suggest_change` replaces
+ * `suggest_rule`): change the rule or pipe `name`, or add a new rule when `name` is left out.
+ * Kept in program state until you act, on the card of the unit's top node. `open` until you act;
+ * `accepted` while the legislator has it; `done` once its change is saved; `declined` when you
+ * Dismiss it. Accepting a pipe suggestion comes with the plumber (chunk 11).
  */
-export type RuleSuggestion = { id: string; type: 'build' | 'review'; name?: string; proposal: string; state: 'open' | 'accepted' | 'done' | 'declined' }
+export type RuleSuggestion = {
+  id: string
+  kind: 'rule' | 'pipe'
+  name?: string
+  proposal: string
+  pipe: string
+  unit: string
+  state: 'open' | 'accepted' | 'done' | 'declined'
+  at: string
+  /** The legislator's change it opened, while accepted. */
+  change?: string
+}
 
 /** A node in the tree map or a child card. */
 /** `strip` is `null` when the root has no readable pipeline. */
@@ -358,4 +371,63 @@ export type EndeavorView = {
   signedOff?: boolean
   /** A run on this node whose card is another node's: a consolidated unit started higher up. */
   elsewhere: { pipe: string; pipeName: string; unit: string; top: string; topTitle: string; label: string } | null
+  /** Suggestions from runs on units whose top is this node, still open or with the legislator. */
+  suggestions: RuleSuggestion[]
+  /** Open rule changes started from this node's escalated run, by rule: Change rule opens them again. */
+  ruleChanges: Record<string, string>
+}
+
+// ---- Rules (planning/pipeline-build.md, chunk 9) ----
+
+/** Where rules are listed: a project's folder, or `user` for your own in `~/.b-aide/rules/`. */
+export type RuleScope = string
+
+/** One line in a rule change's conversation with the legislator. */
+export type LegislatorTurn =
+  | { kind: 'started'; text: string }
+  | { kind: 'you'; text: string; youEdited: RuleField[] }
+  | { kind: 'legislator'; text: string; changed: RuleField[] }
+  | { kind: 'note'; text: string }
+
+/** A rule in the Rules tab: its kind, the pipes it's on (empty: unattached), and whether a change to it is open. */
+export type RuleSummary = {
+  name: string
+  description: string
+  kind: RuleKind
+  pipes: { project?: string; pipe: string; pipeName: string }[]
+  change: string | null
+  problems: string[]
+}
+
+/** A new rule's change has no rule in effect yet. */
+export type RuleList = { scope: RuleScope; label: string; rules: RuleSummary[]; newChanges: { id: string; name: string }[]; problem?: string }
+
+/**
+ * A rule's page: the version in effect, and the open change if there is one. The form shows the
+ * change's `draft`, the files in the legislator's worktree; changes are marked against `inEffect`.
+ */
+export type RulePage = {
+  scope: RuleScope
+  inEffect: RuleDraft | null
+  pipes: RuleSummary['pipes']
+  change: RuleChangeView | null
+}
+
+export type RuleChangeView = {
+  id: string
+  /** The rule it changes, or `null` for a new rule. */
+  rule: string | null
+  draft: RuleDraft
+  /** Save deletes the rule. */
+  deleting: boolean
+  turns: LegislatorTurn[]
+  /** The legislator is mid-turn: the form and Save lock. */
+  working: boolean
+  failure?: RunFailure
+  /** What `write_rule`'s checks say about the draft now: errors refuse Save. */
+  problems: { level: 'error' | 'warning'; message: string }[]
+  /** Pipes whose `rules:` Save rewrites (a rename or delete of a rule they list). */
+  rewrites: string[]
+  /** Where you came from: Save and Cancel go back there. */
+  from?: { kind: 'escalation' | 'suggestion'; project: string; node: string; label: string }
 }

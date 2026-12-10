@@ -5,9 +5,9 @@ import { SettingsProvider } from './lib/settings-context'
 import { StatusProvider } from './lib/status-context'
 import { ChooseProjectPage, ProjectsNav } from './pages/endeavors/projects-nav'
 import { EndeavorNav, EndeavorPage } from './pages/endeavors/endeavor-nav'
-import { EditRulePage, NewRulePage } from './pages/rules/rule-form-page'
+import { RuleFormPage } from './pages/rules/rule-form-page'
 import { RulesNav } from './pages/rules/rules-nav'
-import { RulesPage } from './pages/rules/rules-page'
+import { RulesIndex, RulesPage } from './pages/rules/rules-page'
 import { SettingsNav, SettingsPage } from './pages/settings/settings-page'
 import { SetupPage } from './pages/setup/setup-page'
 
@@ -30,10 +30,13 @@ const router = createBrowserRouter([
         path: '/rules',
         element: <RulesNav />,
         children: [
-          { index: true, element: <Navigate to="project/shared" replace /> },
-          { path: 'new', element: <NewRulePage /> },
-          { path: ':scope/:tab', element: <RulesPage /> },
-          { path: ':scope/:tab/:name', element: <EditRulePage /> },
+          { index: true, element: <RulesIndex /> },
+          { path: 'project/:project', element: <RulesPage /> },
+          { path: 'project/:project/new', element: <RuleFormPage /> },
+          { path: 'project/:project/:name', element: <RuleFormPage /> },
+          { path: 'user', element: <RulesPage /> },
+          { path: 'user/new', element: <RuleFormPage /> },
+          { path: 'user/:name', element: <RuleFormPage /> },
         ],
       },
       { path: '/settings', element: <SettingsNav />, children: [{ index: true, element: <SettingsPage /> }] },

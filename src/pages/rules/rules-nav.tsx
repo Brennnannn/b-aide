@@ -1,93 +1,49 @@
-import { Globe, Layers, Plus, Folder } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { Link, useMatch, useNavigate } from 'react-router-dom'
+import { Folder, Plus, User } from 'lucide-react'
+import { useMatch, useNavigate } from 'react-router-dom'
 import { Button, navLink } from '@ui'
-import type { EndeavorStage } from '../../../shared/api-types'
 import { InnerNav } from '../../components/nav/inner-nav'
-import { STAGE_STYLES } from '../../components/status-pill'
-import type { RuleScope } from './rule'
-
-export type RuleTab = 'shared' | 'dialogue' | 'scope' | 'build' | 'review' | 'publish'
-
-/** A tab named after a stage, with that stage's label and icon from `STAGE_STYLES`. */
-function stageTab(tab: RuleTab, stage: EndeavorStage) {
-  const { name, icon: Icon } = STAGE_STYLES[stage]
-  return { tab, label: name, icon: <Icon /> }
-}
+import { useStatus } from '../../lib/status-context'
 
 /**
- * The rule types, in order: rules shared across steps, then one per step. Stage tabs reuse the
- * stage's icon; Shared isn't a stage, so it has its own.
+ * Where rules are listed (decided 2026-12-10): one entry per project, `/rules/project/<name>`, and
+ * **User** for your own rules in `~/.b-aide/rules/`, `/rules/user`. Both pages work the same way.
  */
-export const ruleTabs: { tab: RuleTab; label: string; icon: ReactNode }[] = [
-  { tab: 'shared', label: 'Shared', icon: <Layers /> },
-  stageTab('dialogue', 'dialogue'),
-  stageTab('scope', 'scoping'),
-  stageTab('build', 'building'),
-  stageTab('review', 'reviewing'),
-  stageTab('publish', 'publishing'),
-]
+export type RulesWhere = { scope: string; label: string; base: string }
 
-export const RULE_SCOPES: { scope: RuleScope; label: string; icon: typeof Globe }[] = [
-  { scope: 'project', label: 'Project', icon: Folder },
-  { scope: 'global', label: 'Global', icon: Globe },
-]
-
-export const isRuleScope = (value: string | undefined): value is RuleScope => value === 'project' || value === 'global'
-
-/** The scope and tab the URL names (`/rules/:scope/:tab/...`), defaulting to project rules' Shared tab. */
-function useRulesLocation(): { scope: RuleScope; tab: RuleTab } {
-  const match = useMatch('/rules/:scope/:tab/*')
-  const scope = isRuleScope(match?.params.scope) ? match.params.scope : 'project'
-  const tab = ruleTabs.find((entry) => entry.tab === match?.params.tab)?.tab ?? 'shared'
-  return { scope, tab }
+/** The scope the URL names: a known project by folder name, or your own rules. `undefined` while loading, `null` if unknown. */
+export function useRulesWhere(): RulesWhere | null | undefined {
+  const { status } = useStatus()
+  const project = useMatch('/rules/project/:project/*')?.params.project
+  const user = useMatch('/rules/user/*')
+  if (user) return { scope: 'user', label: 'Your rules', base: '/rules/user' }
+  if (!status) return undefined
+  const known = status.projects.find((p) => p.name === project)
+  return known ? { scope: known.dir, label: known.name, base: `/rules/project/${encodeURIComponent(known.name)}` } : null
 }
 
-/** Project or global rules, as a two-way toggle that keeps the current tab. */
-function ScopeToggle({ scope, tab }: { scope: RuleScope; tab: RuleTab }) {
-  return (
-    <div className="p-3 border-b border-trim">
-      <div role="radiogroup" aria-label="Rule scope" className="grid grid-cols-2 p-1 gap-1 rounded-lg border border-trim">
-        {RULE_SCOPES.map(({ scope: option, label, icon: Icon }) => {
-          const selected = option === scope
-          return (
-            <Link
-              key={option}
-              to={`/rules/${option}/${tab}`}
-              role="radio"
-              aria-checked={selected}
-              className={`flex flex-row items-center justify-center gap-2 px-3 py-1.5 rounded-md text-sm ${
-                selected ? 'bg-primary text-background dark:text-text' : 'text-text-muted hover:bg-hover-1'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </Link>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-/** Docked at the bottom of the rules sidebar: a new rule, starting on the current scope and type. */
-function CreateRuleButton({ scope, tab }: { scope: RuleScope; tab: RuleTab }) {
-  const navigate = useNavigate()
-  return (
-    <Button scheme="primary" onClick={() => navigate(`/rules/new?scope=${scope}&type=${tab}`)} className="w-full justify-center gap-2">
-      <Plus className="h-4 w-4" />
-      Create New
-    </Button>
-  )
-}
-
-/** The Rules section (`/rules`): a sidebar of rule types, a project/global toggle, and Create New. */
+/** The Rules section (`/rules`): a project per entry, then User, and Create New for where you are. */
 export function RulesNav() {
-  const { scope, tab } = useRulesLocation()
-  const navItems = ruleTabs.map(({ tab: entry, label, icon }) => navLink({ link: `/rules/${scope}/${entry}`, label, icon }))
+  const { status } = useStatus()
+  const where = useRulesWhere()
+  const navigate = useNavigate()
+  const navItems = [
+    ...(status?.projects ?? []).map((p) => navLink({ link: `/rules/project/${encodeURIComponent(p.name)}`, label: p.name, icon: <Folder /> })),
+    navLink({ link: '/rules/user', label: 'User', icon: <User /> }),
+  ]
   return (
-    <InnerNav name="Rules" navItems={navItems} sideActions={[<CreateRuleButton key="create" scope={scope} tab={tab} />]}>
-      <ScopeToggle scope={scope} tab={tab} />
-    </InnerNav>
+    <InnerNav
+      name="Rules"
+      navItems={navItems}
+      sideActions={
+        where
+          ? [
+              <Button key="create" scheme="primary" onClick={() => navigate(`${where.base}/new`)} className="w-full justify-center gap-2">
+                <Plus className="h-4 w-4" />
+                Create New
+              </Button>,
+            ]
+          : []
+      }
+    />
   )
 }

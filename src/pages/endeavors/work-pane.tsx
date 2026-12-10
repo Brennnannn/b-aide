@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import type { DialogueTurn, EndeavorView, ProjectRef } from '../../../shared/api-types'
+import { Link, useNavigate } from 'react-router-dom'
+import type { DialogueTurn, EndeavorView, ProjectRef, RuleSuggestion } from '../../../shared/api-types'
 import { unitTop } from '../../../shared/node-state'
 import { ApprovalView } from '../../components/endeavor/approval-view'
 import { Endeavor } from '../../components/endeavor/endeavor'
@@ -178,6 +178,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [overriding, setOverriding] = useState<string | null>(null)
+  const navigate = useNavigate()
   const [sendingBack, setSendingBack] = useState(false)
   // The pane stays mounted across a tree's nodes: a press's state belongs to the node it was on
   useEffect(() => {
@@ -210,6 +211,24 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   }
 
   const acting = Boolean(view.run && !view.run.halt)
+  /** A rule's page in the Rules tab: the project's, or yours. */
+  const rulePath = (scope: string, rule: string) => (scope === 'user' ? `/rules/user/${encodeURIComponent(rule)}` : `/rules/project/${encodeURIComponent(project.name)}/${encodeURIComponent(rule)}`)
+  // An escalated rule: Override it here, or Change it with the legislator (chunk 9), which opens its page with the case
+  const escalationActions = (rule: string): ActionItem[] => [
+    { label: view.ruleChanges[rule] ? `Changing ${rule}` : `Change ${rule}`, color: muted, onClick: act(`Change ${rule}`, async () => {
+      const opened = await api.changeRule(project.dir, id, rule)
+      navigate(rulePath(opened.scope, opened.rule))
+    }) },
+    { label: `Override ${rule}`, color: muted, onClick: () => setOverriding(rule) },
+  ]
+  const onSuggestion = (suggestion: RuleSuggestion, action: 'accept' | 'dismiss') =>
+    act(`${action} ${suggestion.id}`, async () => {
+      const opened = await api.suggestion(project.dir, id, suggestion.id, action)
+      if (action === 'accept' && 'scope' in opened) {
+        const base = opened.scope === 'user' ? '/rules/user' : `/rules/project/${encodeURIComponent(project.name)}`
+        navigate(opened.rule ? `${base}/${encodeURIComponent(opened.rule)}` : `${base}/new?change=${opened.id}`)
+      }
+    })
   const color = ENDEAVOR_COLORS.idle
   const muted = 'var(--color-text-muted)'
   const pipeName = (pipe: string) => pipeNames[pipe] ?? pipe
@@ -230,7 +249,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
     : signOff && pipeRun.status === 'waiting' && pipeRun.waitingFor === 'accept'
       ? [{ label: 'Sign off', color: ringed, onClick: act('Sign off', () => api.accept(project.dir, id)) }, decline]
       : signOff && pipeRun.status === 'waiting' && pipeRun.waitingFor === 'reply'
-        ? [...(pipeRun.escalated ?? []).map((rule) => ({ label: `Override ${rule}`, color: muted, onClick: () => setOverriding(rule) })), { ...decline, color: ringed }]
+        ? [...(pipeRun.escalated ?? []).flatMap((rule) => escalationActions(rule)), { ...decline, color: ringed }]
         : signOff && pipeRun.status === 'running' && pipeRun.waitingFor !== 'continue'
           ? [{ label: 'Stop', color: muted, onClick: act('Stop', () => api.stop(project.dir, id)) }]
     : pipeRun.problem
@@ -251,7 +270,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
                 abortPipe,
               ]
             : !acting && pipeRun.status === 'waiting' && pipeRun.waitingFor === 'reply' && pipeRun.escalated?.length
-              ? pipeRun.escalated.map((rule) => ({ label: `Override ${rule}`, color: muted, onClick: () => setOverriding(rule) }))
+              ? pipeRun.escalated.flatMap((rule) => escalationActions(rule))
               : null
   const actions: ActionItem[] = stepActions
     ? stepActions
@@ -345,6 +364,15 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
             run={acting || view.run?.halt === 'paused' ? view.run?.stats : undefined}
           >
             <Body view={view} nodeLink={link} approval={approval} onStop={act('Stop', () => api.stop(project.dir, id))} />
+            {view.suggestions.length > 0 && (
+              <Suggestions
+                suggestions={view.suggestions}
+                pipeName={pipeName}
+                busy={busy}
+                onAct={(suggestion, action) => void onSuggestion(suggestion, action)()}
+                openLink={(s) => (s.change ? `${s.name ? rulePath(project.dir, s.name) : `/rules/project/${encodeURIComponent(project.name)}/new?change=${s.change}`}` : null)}
+              />
+            )}
             <OverrideDialog
               rule={overriding}
               pipeName={pipeLabel}
@@ -411,5 +439,62 @@ function Loading({ project, view, id }: { project: ProjectRef; view: EndeavorVie
           <Endeavor key={child.id} mode="card" heroId={child.id} title={child.title} summary={child.summary} strip={child.strip} pipeNames={pipeNames} link={link(child.id)} />
         ))}
     />
+  )
+}
+
+/**
+ * Runs' suggestions on this card (`suggest_change`, chunk 9): each with what it proposes, Accept
+ * (which opens the legislator on the rule with the proposal) and Dismiss. One the legislator has
+ * links to its page. A pipe suggestion goes to the plumber, which comes with chunk 11.
+ */
+function Suggestions({
+  suggestions,
+  pipeName,
+  busy,
+  onAct,
+  openLink,
+}: {
+  suggestions: RuleSuggestion[]
+  pipeName: (pipe: string) => string
+  busy: string | null
+  onAct: (suggestion: RuleSuggestion, action: 'accept' | 'dismiss') => void
+  openLink: (suggestion: RuleSuggestion) => string | null
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      {suggestions.map((s) => {
+        const link = openLink(s)
+        return (
+          <div key={s.id} className="flex flex-col gap-2 rounded-md border border-trim px-3 py-2 text-sm">
+            <span className="text-text-muted">
+              {pipeName(s.pipe)} suggests {s.kind === 'rule' ? (s.name ? `changing rule ${s.name}` : 'a new rule') : `changing pipe ${s.name}`}
+            </span>
+            <Markdown text={s.proposal} />
+            {s.state === 'accepted' ? (
+              link && (
+                <Link to={link} className="text-primary hover:underline w-fit">
+                  With the legislator
+                </Link>
+              )
+            ) : (
+              <div className="flex flex-row gap-2">
+                <button
+                  type="button"
+                  disabled={s.kind === 'pipe' || Boolean(busy)}
+                  title={s.kind === 'pipe' ? 'Pipe changes go to the plumber, which comes with the pipe’s page.' : 'Open the legislator on it'}
+                  onClick={() => onAct(s, 'accept')}
+                  className="rounded-md border border-trim px-2 py-0.5 hover:bg-hover-1 disabled:opacity-50"
+                >
+                  Accept
+                </button>
+                <button type="button" disabled={Boolean(busy)} onClick={() => onAct(s, 'dismiss')} className="rounded-md border border-trim px-2 py-0.5 hover:bg-hover-1 disabled:opacity-50">
+                  Dismiss
+                </button>
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
   )
 }

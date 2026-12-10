@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AgenticRule } from '../../shared/pipeline'
 import { readSettings } from '../config'
+import type { AppEvent } from '../../shared/api-types'
 import { emit } from '../events'
 import { readState, updateState, type LiveRun, type SessionAgent, type SessionRecord } from '../state'
 import { logCall, logRun, newToken, startRun, type RunEnd, type RunHandle } from './launch'
@@ -38,6 +39,8 @@ export type LiveSession = {
   pipe?: PipeContext
   token: string
   tools: ToolDef[]
+  /** What the app is told when the session changes: its root's endeavor by default (the legislator's is its rules). */
+  event?: AppEvent
   /** Per run: reset at every start. Tools use it for one-per-turn checks. */
   turn: Record<string, unknown>
 }
@@ -78,6 +81,8 @@ export type AgentJob = {
   /** Never resume (after a hand edit to what the session saw). */
   forceFresh?: boolean
   longTools?: boolean
+  /** What the app is told when the run changes; its root's endeavor by default. */
+  event?: AppEvent
   /** Called when a run ends well; also after a failure is shown. */
   onEnd?: (end: RunEnd, session: LiveSession) => void | Promise<void>
 }
@@ -95,14 +100,15 @@ function canResume(record: SessionRecord | undefined): record is SessionRecord {
 
 /** Throttles card updates while a run streams. */
 const emitters = new Map<string, NodeJS.Timeout>()
-function emitSoon(dir: string, root: string) {
-  const key = `${dir}|${root}`
+const eventOf = (job: { dir: string; root: string; event?: AppEvent }): AppEvent => job.event ?? { type: 'endeavor', project: job.dir, root: job.root }
+function emitSoon(job: { dir: string; root: string; event?: AppEvent }) {
+  const key = JSON.stringify(eventOf(job))
   if (emitters.has(key)) return
   emitters.set(
     key,
     setTimeout(() => {
       emitters.delete(key)
-      emit({ type: 'endeavor', project: dir, root })
+      emit(eventOf(job))
     }, 250),
   )
 }
@@ -140,7 +146,7 @@ export async function runAgent(job: AgentJob, how: 'fresh' | 'auto' | 'retry' = 
           runs: 0,
         }
   const token = newToken()
-  const session: LiveSession = { dir: job.dir, id: record.id, agent: job.agent, for: job.for, root: job.root, cwd: job.cwd, ...(job.pipe ? { pipe: job.pipe } : {}), token, tools: job.tools, turn: {} }
+  const session: LiveSession = { dir: job.dir, id: record.id, agent: job.agent, for: job.for, root: job.root, cwd: job.cwd, ...(job.pipe ? { pipe: job.pipe } : {}), token, tools: job.tools, ...(job.event ? { event: job.event } : {}), turn: {} }
   live.set(record.id, session)
 
   const message = retryMessage && resume ? retryMessage : resume ? await job.resumed(record.id) : await job.fresh(record.id)
@@ -154,7 +160,7 @@ export async function runAgent(job: AgentJob, how: 'fresh' | 'auto' | 'retry' = 
     s.dialogueSessions[key] = record.id
     s.runs[job.for] = { sessionId: record.id, agent: job.agent, for: job.for, root: job.root, startedAt, calls: 0, turns: 0, maxTurns: job.maxTurns, contextTokens: 0, costUsd: 0, queued }
   })
-  emit({ type: 'endeavor', project: job.dir, root: job.root })
+  emit(eventOf(job))
 
   const updateRun = (change: (run: LiveRun) => void) =>
     updateState(job.dir, (s) => {
@@ -196,7 +202,7 @@ export async function runAgent(job: AgentJob, how: 'fresh' | 'auto' | 'retry' = 
             }
           })
           logCall(record.id, { run: record.runs + 1, message: id, model: record.model, ...usage, contextTokens, tools })
-          emitSoon(job.dir, job.root)
+          emitSoon(job)
         },
         onEnd: (end) => void onRunEnd(job, session, record, end, { how: resume ? 'resumed' : how === 'retry' ? 'retry' : 'fresh', startContext: startContext.value }),
       },
@@ -206,7 +212,7 @@ export async function runAgent(job: AgentJob, how: 'fresh' | 'auto' | 'retry' = 
       run.halt = 'failed'
       run.failure = { reason: 'crash', detail: error instanceof Error ? error.message : String(error), output: '' }
     })
-    emit({ type: 'endeavor', project: job.dir, root: job.root })
+    emit(eventOf(job))
     return
   }
   handles.set(job.for + '|' + job.dir, handle)
@@ -262,7 +268,7 @@ async function onRunEnd(job: AgentJob, session: LiveSession, record: SessionReco
         if (s.runs[job.for]?.sessionId === record.id) delete s.runs[job.for]
       })
       await job.onEnd?.(end, session)
-      emit({ type: 'endeavor', project: job.dir, root: job.root })
+      emit(eventOf(job))
       // Messages you sent while it ran go now, as its next turn
       if (queued.length && end.outcome === 'success') await deliverQueued(job, queued)
       return
@@ -301,7 +307,7 @@ async function onRunEnd(job: AgentJob, session: LiveSession, record: SessionReco
       break
     }
   }
-  emit({ type: 'endeavor', project: job.dir, root: job.root })
+  emit(eventOf(job))
 }
 
 function markAttempt(job: AgentJob, attempt: number) {
@@ -373,6 +379,6 @@ export async function handleAgentRoute(req: IncomingMessage, res: ServerResponse
   } catch (error) {
     send(200, toolResult(error instanceof Error ? error.message : String(error), true))
   }
-  emit({ type: 'endeavor', project: session.dir, root: session.root })
+  emit(eventOf(session))
   return true
 }

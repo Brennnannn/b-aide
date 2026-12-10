@@ -10,6 +10,7 @@ import { inspectProject } from './project-inspect'
 import { commitSetupCommand, setUpProject } from './setup-project'
 import type { DraftEntry, LayoutEntry } from '../shared/api-types'
 import { handleAgentRoute } from './agents/sessions'
+import { handleRulesRoute } from './rules/api'
 import { noteApiOrigin } from './agents/launch'
 import { markDone, nodeAccept, nodeMessage, nodeOverride, nodeSendBack, nodeRetry, nodeStart, nodeStep, nodeStop, startFirstPipe } from './pipeline/runner'
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
@@ -76,6 +77,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   noteApiOrigin(req.headers.host)
 
   if (await handleAgentRoute(req, res, url.pathname, () => readJson(req))) return
+  if (await handleRulesRoute(route, url, () => readJson(req), (status, body) => send(res, status, body))) return
 
   switch (route) {
     case 'GET /api/events':

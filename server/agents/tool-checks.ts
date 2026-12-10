@@ -24,7 +24,7 @@ export async function nodeOrError(dir: string, id: unknown): Promise<{ tree: Tre
 /** Headings are reserved for the design's nodes: an agent's headings become bold lines. */
 export const headingsToBold = (text: string) => text.replace(/^#{1,6}\s+(.*)$/gm, '**$1**').replace(/[ \t]+$/gm, '').trim()
 
-export function checkFields(tool: string, args: Record<string, unknown>, fields: Record<string, 'string' | 'string?' | 'ids?' | 'int?'>) {
+export function checkFields(tool: string, args: Record<string, unknown>, fields: Record<string, 'string' | 'string?' | 'ids?' | 'int?' | 'strings?' | 'any?'>) {
   const problems: string[] = []
   for (const key of Object.keys(args)) if (!(key in fields)) problems.push(`${tool}: ${key} isn't a parameter.`)
   for (const [key, kind] of Object.entries(fields)) {
@@ -33,7 +33,8 @@ export function checkFields(tool: string, args: Record<string, unknown>, fields:
       if (!kind.endsWith('?')) problems.push(`${tool}: ${key} is missing.`)
       continue
     }
-    if (kind.startsWith('string') && typeof value !== 'string') problems.push(`${tool}: ${key} should be a string.`)
+    if ((kind === 'string' || kind === 'string?') && typeof value !== 'string') problems.push(`${tool}: ${key} should be a string.`)
+    if (kind === 'strings?' && (!Array.isArray(value) || value.some((v) => typeof v !== 'string'))) problems.push(`${tool}: ${key} should be a list of strings.`)
     if (kind === 'ids?' && (!Array.isArray(value) || value.some((v) => typeof v !== 'string'))) problems.push(`${tool}: ${key} should be a list of node IDs.`)
     if (kind === 'int?' && (typeof value !== 'number' || !Number.isInteger(value) || value < 1)) problems.push(`${tool}: ${key} should be a whole number from 1.`)
   }

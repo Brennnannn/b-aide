@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import type { ProcedureStep } from '../shared/api-types'
+import type { LegislatorTurn, ProcedureStep, RuleSuggestion } from '../shared/api-types'
+import type { RuleDraft } from '../shared/rule-draft'
 import { configDir, projectKey, writeJsonAtomic } from './config'
 
 /**
@@ -160,9 +161,41 @@ export type ProjectState = {
   pending: Record<string, string[]>
   /** Runs of pipes, by `runKey(pipe, unit)`. */
   pipeRuns: Record<string, PipeRunRecord>
+  /** Open rule changes with the legislator, by change ID (planning/pipeline-build.md, chunk 9). */
+  ruleChanges: Record<string, RuleChangeRecord>
+  /** Runs' `suggest_change` suggestions, until you act on them. */
+  suggestions: RuleSuggestion[]
 }
 
-const empty = (): ProjectState => ({ worktrees: {}, sessions: {}, dialogueSessions: {}, runs: {}, drafts: [], pending: {}, pipeRuns: {} })
+/**
+ * One open change to a rule (decided 2026-12-10, chunk 9): the legislator works in `worktree`, a
+ * worktree detached at `complete`'s tip (for your own rules, a plain folder), and the draft is
+ * the files under the rule's folder there. Kept until Save or Cancel.
+ */
+export type RuleChangeRecord = {
+  id: string
+  /** The rule it changes as it's named on `complete` (or in `~/.b-aide/rules/`), or `null` for a new rule. */
+  rule: string | null
+  /** The draft's folder name now: the rule's name as written. */
+  name: string
+  worktree: string
+  /** The `complete` commit the draft was taken in from; Save refuses if the rule changed on `complete` since. */
+  base: string | null
+  deleting?: boolean
+  /** A new rule's draft before it has a name (so no folder yet). */
+  unnamed?: RuleDraft
+  turns: LegislatorTurn[]
+  /** The draft as the legislator last saw it (the end of its last turn): your edits since go in front of your next message. */
+  seen: RuleDraft | null
+  /** The draft when its turn began, for the fields that turn changed. */
+  before?: RuleDraft | null
+  started?:
+    | { kind: 'escalation'; project: string; pipe: string; unit: string; root: string; node: string; label: string; material: string }
+    | { kind: 'suggestion'; project: string; suggestion: string; root: string; node: string; label: string; material: string }
+  createdAt: string
+}
+
+const empty = (): ProjectState => ({ worktrees: {}, sessions: {}, dialogueSessions: {}, runs: {}, drafts: [], pending: {}, pipeRuns: {}, ruleChanges: {}, suggestions: [] })
 
 const cache = new Map<string, ProjectState>()
 

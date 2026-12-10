@@ -156,7 +156,7 @@ export function useProjectEndeavors(dir: string) {
     void load(dir)
   }, [dir])
   useAppEvents((event) => {
-    if (event.project === dir) void load(dir)
+    if (event.type !== 'rules' && event.project === dir) void load(dir)
   })
   return state
 }

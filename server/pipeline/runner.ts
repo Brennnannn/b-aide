@@ -587,6 +587,44 @@ export async function overrideRule(dir: string, pipeId: string, unit: string, ru
   await launch(ctx, { kind: 'reply' })
 }
 
+/**
+ * Change rule, saved (decided 2026-12-10, chunk 9): the escalated run's count for the rule starts
+ * again, a line naming the commit goes into its conversation, and it carries on at once. Its next
+ * offer reads the rule from `complete`'s tip, so it runs the rule as saved. Sign-off prepares again.
+ */
+export async function onRuleSaved(dir: string, pipeId: string, unit: string, rule: string, commit: string | null, what: string) {
+  const key = runKey(pipeId, unit)
+  const record = readState(dir).pipeRuns[key]
+  if (!record) return
+  updateState(dir, (s) => {
+    const r = s.pipeRuns[key]
+    if (!r) return
+    if (r.failures) delete r.failures[rule]
+    r.escalated = (r.escalated ?? []).filter((n) => n !== rule)
+  })
+  if (pipeId === SIGN_OFF) {
+    void prepareSignOff(dir, rootOf(unit))
+    return
+  }
+  if (isRunning(dir, key) || record.status === 'running') return
+  const ctx = await runContext(dir, pipeId, unit)
+  const name = await yourName(dir)
+  const diff = commit ? await gitMaybe(dir, ['show', '--format=', commit]) : null
+  appendTurn(dir, ctx.tree, unit, pipeId, {
+    name: 'B-aide',
+    text: `${name} ${what} \`${rule}\` with the legislator${commit ? ` (commit ${commit.slice(0, 7)} on \`${await completeBranch(dir)}\`)` : ''}, and its count starts again. Your next offer runs the rules as they are now.${diff ? `\n\n\`\`\`diff\n${diff.trim()}\n\`\`\`` : ''}`,
+  })
+  await launch(ctx, { kind: 'note', text: `${name} ${what} \`${rule}\` with the legislator; your conversation has its diff. Your mechanical rules are read again at your next offer, so offer again once your work is ready for it.` })
+}
+
+/** Change rule, cancelled: the run is told, and stays escalated. */
+export async function onRuleChangeCancelled(dir: string, pipeId: string, unit: string, rule: string) {
+  if (pipeId === SIGN_OFF || !readState(dir).pipeRuns[runKey(pipeId, unit)]) return
+  const ctx = await runContext(dir, pipeId, unit)
+  appendTurn(dir, ctx.tree, unit, pipeId, { name: 'B-aide', text: `${await yourName(dir)} cancelled the change to \`${rule}\`: it stays as it was, and this run stays escalated.` })
+  emit({ type: 'endeavor', project: dir, root: ctx.root })
+}
+
 /** Every pipe that starts automatically and whose wait is now met, on every unit of the root. */
 export async function autoStart(dir: string, root: string) {
   const files = await readRootFiles(dir, root)

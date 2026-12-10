@@ -1,4 +1,5 @@
-import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView } from '../../shared/api-types'
+import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView, RuleList, RulePage } from '../../shared/api-types'
+import type { RuleDraft } from '../../shared/rule-draft'
 import type { Settings } from '../../shared/settings'
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -51,4 +52,21 @@ export const api = {
   markDone: (project: string, id: string, pipe: string) => request<{ ok: boolean }>('POST', '/api/endeavor/mark-done', { project, id, pipe }),
   sendBack: (project: string, id: string, pipe: string, nodes: string[], text: string) => request<{ ok: boolean }>('POST', '/api/endeavor/send-back', { project, id, pipe, nodes, text }),
   pickFolder: () => request<{ dir: string | null }>('POST', '/api/project/pick'),
+  /** Change rule on an escalated card: opens (or joins) the legislator's change on it, with the case. */
+  changeRule: (project: string, id: string, rule: string) => request<{ scope: string; id: string; rule: string }>('POST', '/api/endeavor/change-rule', { project, id, rule }),
+  /** Accept (opens the legislator with it) or Dismiss a run's suggestion. */
+  suggestion: (project: string, id: string, suggestion: string, action: 'accept' | 'dismiss') =>
+    request<{ scope: string; id: string; rule: string | null }>('POST', '/api/endeavor/suggestion', { project, id, suggestion, action }),
+
+  // Rules (chunk 9): `scope` is a project's folder, or `user`
+  rules: (scope: string) => request<RuleList>('GET', `/api/rules?${new URLSearchParams({ scope })}`),
+  rule: (scope: string, name: string | null, change: string | null) =>
+    request<RulePage>('GET', `/api/rules/rule?${new URLSearchParams({ scope, ...(name ? { name } : {}), ...(change ? { change } : {}) })}`),
+  /** Your message to the legislator, with the form as it is; opens the change when there's none. */
+  ruleMessage: (scope: string, opts: { id?: string; rule: string | null; form: RuleDraft; text: string }) => request<{ id: string }>('POST', '/api/rules/message', { scope, ...opts }),
+  saveRule: (scope: string, opts: { id?: string; rule: string | null; form: RuleDraft }) => request<{ commit: string | null }>('POST', '/api/rules/save', { scope, ...opts }),
+  cancelRule: (scope: string, id: string) => request<{ ok: boolean }>('POST', '/api/rules/cancel', { scope, id }),
+  retryRule: (scope: string, id: string) => request<{ ok: boolean }>('POST', '/api/rules/retry', { scope, id }),
+  stopRule: (scope: string, id: string) => request<{ ok: boolean }>('POST', '/api/rules/stop', { scope, id }),
+  deleteRule: (scope: string, opts: { id?: string; rule: string; deleting: boolean }) => request<{ id: string }>('POST', '/api/rules/delete', { scope, ...opts }),
 }

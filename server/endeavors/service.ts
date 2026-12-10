@@ -8,7 +8,7 @@ import { autoStart } from '../pipeline/runner'
 import { SIGN_OFF } from '../../shared/pipeline'
 import { readState, runKey, updateState, type LiveRun } from '../state'
 import { fork } from '../worktree'
-import { artifactFileName, fileName, parentOf, parseTree, renderFile, summaryOf, type EndNode, type Tree } from './format'
+import { artifactFileName, fileName, parentOf, parseTree, renderFile, rootOf, summaryOf, type EndNode, type Tree } from './format'
 import { cardRun, consolidatedUnit, runElsewhere, unitTop, type PipelineSnapshot } from '../../shared/node-state'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -180,6 +180,12 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
             label: pipeline.state.strips.get(id)?.label ?? '',
           }
         : null,
+    suggestions: state.suggestions.filter((g) => rootOf(g.unit) === root && unitTop(g.unit) === id && (g.state === 'open' || g.state === 'accepted')),
+    ruleChanges: Object.fromEntries(
+      Object.values(state.ruleChanges)
+        .filter((c) => c.started?.kind === 'escalation' && c.started.node === id && c.rule)
+        .map((c) => [c.rule!, c.id]),
+    ),
   }
 }
 

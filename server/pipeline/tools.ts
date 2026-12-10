@@ -120,6 +120,7 @@ export async function unitTreeText(dir: string, top: string, batch: string[]): P
 
 function commonTools(settings: PipeRunSettings): ToolDef[] {
   return [
+    suggestChangeTool,
     {
       name: 'breadcrumb',
       description: 'Returns a node in full, with where it is in the pipeline, its explanation and its Answer or Sections, plus the explanations of its ancestors up to the root.',
@@ -476,6 +477,49 @@ function nodeTools(settings: PipeRunSettings): ToolDef[] {
       },
     },
   ]
+}
+
+/**
+ * `suggest_change` (planning/pipeline-build.md, Agent tools; replaces `suggest_rule`): a proposal
+ * to change a rule or a pipe, which waits on the unit's card for your Accept or Dismiss. Only you
+ * start the legislator or the plumber: a check is never loosened by the session it checks.
+ */
+export const suggestChangeTool: ToolDef = {
+  name: 'suggest_change',
+  description:
+    'Suggests a change to one of the project’s rules (kind "rule") or to a pipe (kind "pipe"), for the user to accept or dismiss. Use it when a rule or pipe gets in the way of good work, is missing something, or is wrong; it never changes anything by itself, and your run carries on. Leave out name to suggest a new rule.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      kind: { type: 'string', enum: ['rule', 'pipe'], description: '"rule" for a rule (the legislator’s), "pipe" for a pipe’s prompt, tools or settings (the plumber’s).' },
+      name: { type: 'string', description: 'The rule’s name or the pipe’s ID. Leave out for a new rule.' },
+      proposal: { type: 'string', description: 'What to change and why, with the case that showed it: what happened in this run, file and line where it helps.' },
+    },
+    required: ['kind', 'proposal'],
+  },
+  run: async (s, args) => {
+    fail('', checkFields('suggest_change', args, { kind: 'string', name: 'string?', proposal: 'string' }))
+    const kind = args.kind as string
+    if (kind !== 'rule' && kind !== 'pipe') throw new ToolError('kind is "rule" or "pipe".')
+    if (kind === 'pipe' && !args.name) throw new ToolError('Name the pipe (its ID) a pipe suggestion is for.')
+    const proposal = String(args.proposal).trim()
+    if (!proposal) throw new ToolError('Say what to change and why.')
+    const pipe = pipeOf(s)
+    const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : undefined
+    const id = randomSegment() + randomSegment()
+    updateState(s.dir, (st) => {
+      st.suggestions.push({ id, kind, ...(name ? { name } : {}), proposal, pipe: pipe.id, unit: pipe.unit, state: 'open', at: new Date().toISOString() })
+    })
+    const what = kind === 'rule' ? (name ? `rule \`${name}\`` : 'a new rule') : `pipe \`${name}\``
+    try {
+      const files = await readRootFiles(s.dir, rootOf(pipe.unit))
+      appendTurn(s.dir, parseTree(rootOf(pipe.unit), files).tree, pipe.unit, pipe.id, { name: 'B-aide', text: `${pipe.name} suggested a change to ${what}:\n\n${proposal}\n\nIt waits on the card for your Accept or Dismiss.` })
+    } catch {
+      // No conversation to note it in: the card still shows it
+    }
+    emit({ type: 'endeavor', project: s.dir, root: rootOf(pipe.unit) })
+    return `Your suggestion for ${what} is on the card, for ${await yourName(s.dir)} to accept or dismiss. It changes nothing now: carry on with your work.`
+  },
 }
 
 /** Every tool a run of this pipe gets, by where the pipe sits. */
