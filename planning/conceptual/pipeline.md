@@ -204,7 +204,7 @@ Revised 2026-12-07; what's left, plus what later decisions added:
 - ~~every pipe is reachable from the entry~~ Dropped 2026-12-08: in a linear pipeline every pipe is reachable;
 - ~~pipes after Sign-off are mechanical, apply to the root's artifact, and have no `throw_concern`~~ Dropped 2026-12-07: pipes after Sign-off are any kind; a concern from one can only target its own run, since nothing upstream is left ([Finalization](#finalization-whats-yours-and-whats-standard)).
 
-And a `try_pipeline`: a dry run with stubbed pipes that walks every route, the way `try_rule` runs a command on a sample. (Revised 2026-12-07: a view for you, What happens if, see [The plumber](#the-pipeline-tab).)
+And a `try_pipeline`: a dry run with stubbed pipes that walks every route, the way `try_rule` runs a command on a sample (`try_rule` is gone since 2026-12-10, see [How the legislator changes a rule](#how-the-legislator-changes-a-rule)). (Revised 2026-12-07: a view for you, What happens if, see [The plumber](#the-pipeline-tab).)
 
 **And a constraint on the plumber itself:** like the legislator, only you start it and only your Save makes its change take effect. A pipeline never edits itself.
 
@@ -571,6 +571,7 @@ Decided 2026-12-06; revised 2026-12-07, since a rule now chooses its pipes rathe
 - **Deleting a pipe deletes no rules.** Only the pipe's `rules:` list goes, and a rule no other pipe lists is **unattached**: kept, awaiting the right pipe, and shown as such in the Rules tab. The warning on delete names the rules that become unattached.
 - ~~**Taking a pipe off a rule's list is a rule commit**~~ (superseded: pipes list their rules), made the way the legislator's Save makes one (onto `complete`), since rules are the project's and the pipeline is in program state.
 - **Roots in flight** whose snapshot still has the pipe run it without those rules, as any rule change reaches work in flight.
+- **Renaming or deleting a rule rewrites the lists that name it** (decided 2026-12-10, your call): the legislator's Save rewrites the `rules:` list of every pipe that names the rule, in the same commit (and `attachments.json` for your own rules). A deleted rule leaves no dangling name, and a renamed one stays attached.
 
 ## What a pipe holds
 
@@ -705,6 +706,8 @@ A payoff of the split. [Point 3](#the-legislator-and-the-plumber) snapshots a ro
 
 **When the problem is the order** (a missing Review, say), the plumber says so in its reply, and you change the row. An agent can suggest a sequencing change in words; only you make one.
 
+**Rule wrong, the legislator's side** (decided 2026-12-10, your calls): **Change <rule>** sits next to **Override <rule>** on an escalated card (Sign-off included). It opens the rule's page with the case: the failures, the run's latest conversation, and where its work is. The run keeps waiting. On Save, B-aide writes a turn into the run's conversation naming the commit with its diff, starts that rule's count again, and the agent carries on at once (Sign-off prepares again). On Cancel, a line goes into the run's conversation and it stays escalated. A `suggest_change(kind: rule)` is stored with the project and shown on the card with Accept and Dismiss; Accept opens the legislator on it with the proposal. A `kind: pipe` one is stored and shown, with Accept disabled until the plumber (chunk 11).
+
 **Pipe wrong now helps the run that escalated:** after Save, a Retry or your reply resumes it, and its next fresh start uses the new pipe. A resumed session keeps its old system text, so the plumber's reply says whether to Retry fresh.
 
 ## Where rules live
@@ -732,6 +735,18 @@ b-aide/pipes/
 - **Attaching is on the pipe's page,** because rules inform the pipe: its page lists the rules it runs, each ticked from the Rules catalog and linking to its page. The project's pipe stores the names, `rules: [ui, typecheck]`. **Writing** a rule stays the legislator's, on the rule's page.
 - **Your own rules attach from the same page, stored with you.** A project's pipe can't name your personal rules (teammates don't have them), so ticking one of yours records it in `~/.b-aide/`, keyed by project and pipe ID. The page shows both lists, "Project" and "Yours".
 - **Unattached is worked out, not stored:** a rule no pipe lists. The Rules tab lists every rule, and under each the pipes it's on, with **Unattached** at the end.
+
+### How the legislator changes a rule
+
+Decided 2026-12-10 (your calls), and built in chunk 9 of [pipeline-build.md](../pipeline-build.md#9-the-legislator-for-real).
+
+- **The Rules tab has a page per project, plus one called User** for your own rules, the same scope model throughout: `/rules/project/<name>` and `/rules/user`. Each lists the rules with the pipes they're on and **Unattached** last. A rule's page only *shows* the pipes that list it; attaching is on the pipe's page (chunk 11). Your own rules are written straight to `~/.b-aide/rules/` until chunk 12.
+- **A conversation per open change to a rule;** a second request on the same rule joins it. It lives in program state and goes at Save or Cancel. What it starts from depends on the route in: your message, an escalation's case, or an accepted suggestion's proposal.
+- **The legislator works in a worktree of its own per open change,** detached at `complete`'s tip, in `~/.b-aide/wt/<project>/rule-<id>`. The draft is the uncommitted files under `b-aide/rules/<name>/`. It takes `complete` in before each turn and at Save. If the rule's own folder changed on `complete` since the draft's base, Save is refused, the draft is kept, and the legislator is told to redo its change on the new version.
+- **Save is one commit on `complete` per change,** built from `complete`'s tip at Save time plus the draft, and moved by compare-and-swap. Subject `Rule: add|change|delete|rename … <name>`; body the legislator's last reply; trailers `B-aide-Rule: <name>`, then `B-aide-Prompted-By:` when an escalation or suggestion started it, then the legislator's model as co-author, then B-aide's line. Authored by you. If the project folder has uncommitted changes to the same files, Save is refused, naming them.
+- **No `try_rule`** (your call): a mechanical rule may do things outside B-aide, such as publishing, so nothing runs it on trial. Writing a rule only checks it statically: the shell syntax of each `run` step (`sh -n`), that each `$B_AIDE_…` variable exists, and (a warning) that the commands it calls exist on this machine. A rule is tried by the next real run of a pipe that lists it.
+- **Rules stay on `complete`,** not on the endeavor branch until sign-off (asked 2026-12-10, kept): as [Changes that arrive by `git pull`](#left-before-its-fully-designed) decided, the rules that govern a change are the trunk's current ones, as CODEOWNERS is read from the base branch, and chunk 8's guard keeps an endeavor from carrying its own.
+- **Runs in flight:** an exit that's midway finishes with the steps it started with, and the next offer runs the rule as saved. An agentic rule is read at each fresh start. Nothing restarts, except the escalated run below.
 
 ### Publish kinds become pipelines
 
@@ -985,6 +1000,6 @@ At `escalateAfter` (your setting in `~/.b-aide/config.json`, 3 by default), code
 ### Parked
 
 - ~~**Updating a root in flight with a sequencing change.**~~ Not built (decided 2026-12-07): a root keeps the pipeline order it started with, and a pipe's insides already reach it (see [The plumber](#a-pipe-change-reaches-roots-in-flight)).
-- **Running one pipe for real from the plumber**, on a real unit in a scratch worktree, to try a prompt (as `try_rule` runs a command on the prompting commit).
+- **Running one pipe for real from the plumber**, on a real unit in a scratch worktree, to try a prompt (as `try_rule` ran a command on the prompting commit; `try_rule` is gone since 2026-12-10).
 - ~~**Sharing pipelines across machines.**~~ Settled 2026-12-07 by [three homes](#a-paradigm-three-homes-by-what-a-thing-is): pipelines and pipes live in the repo.
 - ~~**Declining Sign-off's offer**~~ Proposed below, [Left before it's fully designed](#left-before-its-fully-designed).

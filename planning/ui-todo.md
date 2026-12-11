@@ -112,7 +112,21 @@ Top to bottom:
 
 Everything starts collapsed except the summary, the publishes-as line and the checks (decided 2026-11-27). The status pill says **Sign off** (a root-only stage in publish's colour) while it's ready or preparing; a running fix task shows Building. Diff lines keep their tint when scrolled sideways.
 
+## The Rules tab and the legislator, on real data
+
+Built 2026-12-10 (chunk 9 of [pipeline-build.md](pipeline-build.md)), **needs your review.** It replaces item 3's sample page and item 7's suggestions.
+
+- **To try it:** Rules › a project › **Create New**, and tell the legislator the rule you want (say which kind); its edits land on the form when its turn ends. Edit the form yourself, or reply; **Create rule** / **Save** commits on the project's `complete`. To attach it, add its name to a pipe's `rules:` until the pipe's page exists. Then start a root: an agentic rule shows in the agent's behaviour; a mechanical one runs at the exit. Let one fail three times to see **Change <rule>** next to Override on the card.
+- **The Rules tab:** one page per project and one called **User**. Each lists the rules being drafted, then the rules on pipes (each card with its kind and the pipes it's on), then **Unattached**.
+- **The rule page:** the form beside the legislator. A **Kind** toggle (Agentic: Instructions and Tools; Mechanical: Steps, run or confirm, and Paths), the folder's other files, collapsed and editable, and a read-only line naming the pipes it's on. Fields that differ from the version in effect get a bar, and a collapsed section shows before and after. The checks (errors, then warnings about missing commands) sit beside Save. **Delete rule** asks first and becomes "Save: delete it" with **Keep it**. Save and Cancel go back to the card that started the change, or to the rule.
+- **The legislator's chat:** "Changed: …" under each reply, as code computed it; **Stop** while it works; **Retry** after a failure; B-aide's own notes as muted lines.
+- **On the card:** **Change <rule>** next to Override on an escalated run, and a box per suggestion with the proposal, **Accept** (opens the legislator) and **Dismiss**. A pipe suggestion's Accept is disabled until the plumber.
+- **Open:** where a rule's failures and declined suggestions show (the per-rule log); whether a suggestion should notify you.
+
 ## 3. Rule-change page
+
+**Replaced 2026-12-10** by the entry above: the samples and the scripted legislator are gone.
+
 
 Built 2026-12-03, needs your review. It's the rule's own page in the Rules tab (`src/pages/rules/rule-form-page.tsx`): the form in two thirds, the legislator (`legislator-chat.tsx`) in the last third. Sample data is in `src/pages/rules/sample-rule-changes.ts`, with a scripted legislator. To try it: Review › color-tokens (an escalation, one turn in) or typecheck (fails on the current code); any agentic rule, or **Create New**, to watch an edit land.
 
@@ -175,7 +189,7 @@ Built 2026-12-03, needs your review. [agents.md](agents.md#scoping-session-the-p
 
 ## 7. `suggest_rule` in the review log
 
-**Retired with item 6 on 2026-12-09:** `review-log.tsx` is gone; `RuleSuggestion` and the rule page's samples stay until `suggest_change` (chunks 9 and 11).
+**Retired with item 6 on 2026-12-09:** `review-log.tsx` is gone. **Replaced 2026-12-10** by `suggest_change` on the card (see The Rules tab and the legislator, above).
 
 Built 2026-12-03, needs your review. Try it on **Building, plan (checks, merged, suggestions)**, task 2 (`review-log.tsx`; sample cases and state in `src/pages/rules/sample-suggestions.ts`).
 
