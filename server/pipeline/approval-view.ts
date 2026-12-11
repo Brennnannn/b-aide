@@ -30,7 +30,7 @@ export async function approvalView(dir: string, id: string): Promise<ApprovalVie
     const paths = changes.map((c) => c.path)
     previous = { commit: previousApproval.commit, subject, at: date, changes: commit && paths.length ? await fileDiffs(dir, previousApproval.commit, commit, paths) : [] }
   }
-  return { pipe: record.pipe, pipeName, unit: record.unit, title: tree.nodes.get(id)?.title ?? id, summary, offeredAt: at, commit, base, changes, previous }
+  return { pipe: record.pipe, pipeName, unit: record.unit, title: tree.nodes.get(id)?.title ?? id, summary, offeredAt: at, commit, base, ...(record.pipeVersion ? { pipeVersion: record.pipeVersion } : {}), changes, previous }
 }
 
 /** Each file's unified diff between two commits, without runs' conversations; only `paths` when given. */

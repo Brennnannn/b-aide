@@ -11,6 +11,8 @@ import { commitSetupCommand, setUpProject } from './setup-project'
 import type { DraftEntry, LayoutEntry } from '../shared/api-types'
 import { handleAgentRoute } from './agents/sessions'
 import { handleRulesRoute } from './rules/api'
+import { handlePipesRoute } from './pipes/api'
+import { usageView } from './usage'
 import { noteApiOrigin } from './agents/launch'
 import { markDone, nodeAccept, nodeMessage, nodeOverride, nodeSendBack, nodeRetry, nodeStart, nodeStep, nodeStop, startFirstPipe } from './pipeline/runner'
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
@@ -79,6 +81,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
 
   if (await handleAgentRoute(req, res, url.pathname, () => readJson(req))) return
   if (await handleRulesRoute(route, url, () => readJson(req), (status, body) => send(res, status, body))) return
+  if (await handlePipesRoute(route, url, () => readJson(req), (status, body) => send(res, status, body))) return
 
   switch (route) {
     case 'GET /api/events':
@@ -154,6 +157,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       // The project's pipelines, pipes and rules from complete's tip, parsed, with every Save check's result
       return send(res, 200, await readCatalog(project(url.searchParams.get('project'))))
 
+    case 'GET /api/usage':
+      send(res, 200, await usageView())
+      return
     case 'GET /api/pipelines':
       return send(res, 200, await pipelinesView(project(url.searchParams.get('project'))))
 

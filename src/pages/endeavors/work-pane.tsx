@@ -221,8 +221,21 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
     }) },
     { label: `Override ${rule}`, color: muted, onClick: () => setOverriding(rule) },
   ]
+  // Pipe wrong (chunk 11): the plumber on the escalated run's pipe, with the case; its Save restarts the run fresh. Not Sign-off: it has no plumber
+  const pipeWrongActions = (pipe: string): ActionItem[] =>
+    pipe === 'sign-off'
+      ? []
+      : [{ label: view.pipeChange ? `Changing ${pipeNames[pipe] ?? pipe} pipe` : `Change ${pipeNames[pipe] ?? pipe} pipe`, color: muted, onClick: act('Change pipe', async () => {
+          const opened = await api.changePipe(project.dir, id)
+          navigate(`/pipes/project/${encodeURIComponent(project.name)}/${encodeURIComponent(opened.pipe)}`)
+        }) }]
   const onSuggestion = (suggestion: RuleSuggestion, action: 'accept' | 'dismiss') =>
     act(`${action} ${suggestion.id}`, async () => {
+      if (action === 'accept' && suggestion.kind === 'pipe') {
+        const opened = await api.acceptPipeSuggestion(project.dir, id, suggestion.id)
+        navigate(`/pipes/project/${encodeURIComponent(project.name)}/${encodeURIComponent(opened.pipe)}`)
+        return
+      }
       const opened = await api.suggestion(project.dir, id, suggestion.id, action)
       if (action === 'accept' && 'scope' in opened) {
         const base = opened.scope === 'user' ? '/rules/user' : `/rules/project/${encodeURIComponent(project.name)}`
@@ -249,7 +262,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
     : signOff && pipeRun.status === 'waiting' && pipeRun.waitingFor === 'accept'
       ? [{ label: 'Sign off', color: ringed, onClick: act('Sign off', () => api.accept(project.dir, id)) }, decline]
       : signOff && pipeRun.status === 'waiting' && pipeRun.waitingFor === 'reply'
-        ? [...(pipeRun.escalated ?? []).flatMap((rule) => escalationActions(rule)), { ...decline, color: ringed }]
+        ? [...(pipeRun.escalated ?? []).flatMap((rule) => escalationActions(rule)), ...(pipeRun.escalated?.length ? pipeWrongActions(pipeRun.pipe) : []), { ...decline, color: ringed }]
         : signOff && pipeRun.status === 'running' && pipeRun.waitingFor !== 'continue'
           ? [{ label: 'Stop', color: muted, onClick: act('Stop', () => api.stop(project.dir, id)) }]
     : pipeRun.problem
@@ -270,7 +283,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
                 abortPipe,
               ]
             : !acting && pipeRun.status === 'waiting' && pipeRun.waitingFor === 'reply' && pipeRun.escalated?.length
-              ? pipeRun.escalated.flatMap((rule) => escalationActions(rule))
+              ? [...pipeRun.escalated.flatMap((rule) => escalationActions(rule)), ...pipeWrongActions(pipeRun.pipe)]
               : null
   const actions: ActionItem[] = stepActions
     ? stepActions
@@ -325,7 +338,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
     title: node.title,
     link: link(node.id),
     lineColor: done.get(node.id) ? ENDEAVOR_COLORS.complete : undefined,
-    content: <Endeavor mode="chip" title={node.title} strip={node.strip} progress={progress.get(node.id)} childCount={childCount(node.id)} />,
+    content: <Endeavor mode="chip" title={node.title} strip={node.strip} pipeLooks={view.pipeLooks} progress={progress.get(node.id)} childCount={childCount(node.id)} />,
   }))
 
   const parent = view.ancestors[view.ancestors.length - 1]
@@ -356,6 +369,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
             parent={parent ? { title: parent.title, link: link(parent.id) } : undefined}
             strip={view.strip}
             pipeNames={pipeNames}
+            pipeLooks={view.pipeLooks}
             progress={progress.get(id)}
             actions={actions.map((a) => ({ ...a, label: busy === a.label ? `${a.label}…` : a.label }))}
             queued={view.queued}
@@ -370,7 +384,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
                 pipeName={pipeName}
                 busy={busy}
                 onAct={(suggestion, action) => void onSuggestion(suggestion, action)()}
-                openLink={(s) => (s.change ? `${s.name ? rulePath(project.dir, s.name) : `/rules/project/${encodeURIComponent(project.name)}/new?change=${s.change}`}` : null)}
+                openLink={(s) => (!s.change ? null : s.kind === 'pipe' ? `/pipes/project/${encodeURIComponent(project.name)}/${encodeURIComponent(s.name && pipeNames[s.name] ? s.name : s.pipe)}` : s.name ? rulePath(project.dir, s.name) : `/rules/project/${encodeURIComponent(project.name)}/new?change=${s.change}`)}
               />
             )}
             <OverrideDialog
@@ -408,6 +422,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
             summary={child.summary}
             strip={child.strip}
             pipeNames={pipeNames}
+            pipeLooks={view.pipeLooks}
             progress={progress.get(child.id)}
             childCount={childCount(child.id)}
             link={link(child.id)}
@@ -432,11 +447,11 @@ function Loading({ project, view, id }: { project: ProjectRef; view: EndeavorVie
   return (
     <PaneLayout
       mode="main-side"
-      left={<Endeavor mode="full" heroId={id} title={node.title} parent={parent ? { title: parent.title, link: link(parent.id) } : undefined} strip={node.strip} pipeNames={pipeNames} />}
+      left={<Endeavor mode="full" heroId={id} title={node.title} parent={parent ? { title: parent.title, link: link(parent.id) } : undefined} strip={node.strip} pipeNames={pipeNames} pipeLooks={view.pipeLooks} />}
       right={view.nodes
         .filter((n) => n.parentId === id)
         .map((child) => (
-          <Endeavor key={child.id} mode="card" heroId={child.id} title={child.title} summary={child.summary} strip={child.strip} pipeNames={pipeNames} link={link(child.id)} />
+          <Endeavor key={child.id} mode="card" heroId={child.id} title={child.title} summary={child.summary} strip={child.strip} pipeNames={pipeNames} pipeLooks={view.pipeLooks} link={link(child.id)} />
         ))}
     />
   )
@@ -467,21 +482,21 @@ function Suggestions({
         return (
           <div key={s.id} className="flex flex-col gap-2 rounded-md border border-trim px-3 py-2 text-sm">
             <span className="text-text-muted">
-              {pipeName(s.pipe)} suggests {s.kind === 'rule' ? (s.name ? `changing rule ${s.name}` : 'a new rule') : `changing pipe ${s.name}`}
+              {pipeName(s.pipe)} suggests {s.kind === 'rule' ? (s.name ? `changing rule ${s.name}` : 'a new rule') : `changing pipe ${s.name ? pipeName(s.name) : pipeName(s.pipe)}`}
             </span>
             <Markdown text={s.proposal} />
             {s.state === 'accepted' ? (
               link && (
                 <Link to={link} className="text-primary hover:underline w-fit">
-                  With the legislator
+                  {s.kind === 'pipe' ? 'With the plumber' : 'With the legislator'}
                 </Link>
               )
             ) : (
               <div className="flex flex-row gap-2">
                 <button
                   type="button"
-                  disabled={s.kind === 'pipe' || Boolean(busy)}
-                  title={s.kind === 'pipe' ? 'Pipe changes go to the plumber, which comes with the pipe’s page.' : 'Open the legislator on it'}
+                  disabled={Boolean(busy)}
+                  title={s.kind === 'pipe' ? 'Open the plumber on it' : 'Open the legislator on it'}
                   onClick={() => onAct(s, 'accept')}
                   className="rounded-md border border-trim px-2 py-0.5 hover:bg-hover-1 disabled:opacity-50"
                 >

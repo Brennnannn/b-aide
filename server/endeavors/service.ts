@@ -10,6 +10,7 @@ import { readState, runKey, updateState, type LiveRun } from '../state'
 import { fork } from '../worktree'
 import { artifactFileName, fileName, parentOf, parseTree, renderFile, rootOf, summaryOf, type EndNode, type Tree } from './format'
 import { cardRun, consolidatedUnit, runElsewhere, unitTop, type PipelineSnapshot } from '../../shared/node-state'
+import { pipeLooks } from '../pipes/store'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import {
@@ -186,6 +187,8 @@ export async function endeavorView(dir: string, id: string): Promise<EndeavorVie
         .filter((c) => c.started?.kind === 'escalation' && c.started.node === id && c.rule)
         .map((c) => [c.rule!, c.id]),
     ),
+    pipeChange: Object.values(state.pipeChanges).find((c) => c.started?.kind === 'escalation' && c.started.node === id)?.id ?? null,
+    pipeLooks: await pipeLooks(dir),
   }
 }
 

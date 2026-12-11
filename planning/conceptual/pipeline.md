@@ -570,7 +570,7 @@ Decided 2026-12-06; revised 2026-12-07, since a rule now chooses its pipes rathe
 - **A rule is written first, then attached to pipes:** New rule, write it up, then tick it on each pipe's page. The pipe lists it in its `rules:` list; the rule names no pipes.
 - **Deleting a pipe deletes no rules.** Only the pipe's `rules:` list goes, and a rule no other pipe lists is **unattached**: kept, awaiting the right pipe, and shown as such in the Rules tab. The warning on delete names the rules that become unattached.
 - ~~**Taking a pipe off a rule's list is a rule commit**~~ (superseded: pipes list their rules), made the way the legislator's Save makes one (onto `complete`), since rules are the project's and the pipeline is in program state.
-- ~~**Roots in flight** whose snapshot still has the pipe run it without those rules, as any rule change reaches work in flight.~~ Corrected 2026-12-10 (chunk 10): a pipe's insides are read from `complete`'s tip, so a root sitting at a deleted pipe can't run it at all. **Delete pipe is refused while an unsigned root's snapshot lists the pipe**, naming those roots.
+- ~~**Roots in flight** whose snapshot still has the pipe run it without those rules, as any rule change reaches work in flight.~~ Corrected 2026-12-10 (chunk 10): a pipe's insides are read from `complete`'s tip, so a root sitting at a deleted pipe can't run it at all. **Delete pipe is refused while an unsigned root's snapshot lists the pipe**, naming those roots. Revised 2026-12-10 (chunk 11, your calls): refused while an *open* endeavor's snapshot lists it (open until every pipe in its snapshot has approved, so a Publish still to run after Sign-off holds it), and while a project pipeline lists it: take it off the row first.
 - **Pipes are their own kind of thing, with their own tab** (decided 2026-12-10, your call): the tabs are Rules, Pipes, Pipelines, in that order. A pipeline only references pipes; taking one off a pipeline's row removes the reference, with no warning. Creating and deleting a pipe, and the warning naming the rules left unattached, are on the Pipes tab.
 - **Renaming or deleting a rule rewrites the lists that name it** (decided 2026-12-10, your call): the legislator's Save rewrites the `rules:` list of every pipe that names the rule, in the same commit (and `attachments.json` for your own rules). A deleted rule leaves no dangling name, and a renamed one stays attached.
 
@@ -686,7 +686,7 @@ As a rule's page: the pipe's form ([What a pipe holds](#what-a-pipe-holds), minu
 | Tool | Does |
 |---|---|
 | `write_pipe` | Changes this pipe's fields and base prompt. Code checks them at once and returns every problem |
-| `breadcrumb`, `reopen`, `reply` | As every agent |
+| `breadcrumb`, `reply` | As every agent (`reopen` no longer exists) |
 
 Plus `Read`, `Grep`, `Glob`: the rules, the other pipes' prompts, the run logs of a case. No `Bash`, no rule tools (attaching a rule is the legislator's), no order tools. Opus 5.5, effort `high`, 40 turns.
 
@@ -712,7 +712,7 @@ A payoff of the split. [Point 3](#the-legislator-and-the-plumber) snapshots a ro
 
 **Rule wrong, the legislator's side** (decided 2026-12-10, your calls): **Change <rule>** sits next to **Override <rule>** on an escalated card (Sign-off included). It opens the rule's page with the case: the failures, the run's latest conversation, and where its work is. The run keeps waiting. On Save, B-aide writes a turn into the run's conversation naming the commit with its diff, starts that rule's count again, and the agent carries on at once (Sign-off prepares again). On Cancel, a line goes into the run's conversation and it stays escalated. A `suggest_change(kind: rule)` is stored with the project and shown on the card with Accept and Dismiss; Accept opens the legislator on it with the proposal. A `kind: pipe` one is stored and shown, with Accept disabled until the plumber (chunk 11).
 
-**Pipe wrong now helps the run that escalated:** after Save, a Retry or your reply resumes it, and its next fresh start uses the new pipe. A resumed session keeps its old system text, so the plumber's reply says whether to Retry fresh.
+~~**Pipe wrong now helps the run that escalated:** after Save, a Retry or your reply resumes it, and its next fresh start uses the new pipe. A resumed session keeps its old system text, so the plumber's reply says whether to Retry fresh.~~ Revised 2026-12-10 (chunk 11, your call): **on Save the escalated run restarts fresh by itself**, its work kept, so the new prompt, tools and model apply; a resumed session would keep the old ones, and you pressed Pipe wrong because the pipe was wrong. Details of the plumber's page, Save, its first message and Delete pipe are in [chunk 11](../pipeline-build.md#11-a-pipes-page-and-the-plumber).
 
 ## Where rules live
 

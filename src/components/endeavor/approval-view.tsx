@@ -32,7 +32,10 @@ export function ApprovalView({ project, id, offer, onAccept, onDecline, busy }: 
 
   return (
     <section className="flex flex-col gap-3 rounded-lg border-2 p-3" style={{ borderColor: `${PROGRESS_COLORS['needs-work']}80` }} aria-label={`${data.pipeName} offers its approval`}>
-      <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">{data.pipeName} offers its approval</div>
+      <div className="flex flex-row items-baseline justify-between gap-2">
+        <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">{data.pipeName} offers its approval</div>
+        {data.pipeVersion && <span className="text-xs text-text-muted" title={`The version of ${data.pipeName}'s pipe this run was started with`}>pipe version {data.pipeVersion}</span>}
+      </div>
       <Markdown text={data.summary || '(no summary)'} />
 
       <Disclosure title={<Heading label="What lands" files={data.changes} totals={total(data.changes)} />} defaultOpen={data.changes.length <= 3}>

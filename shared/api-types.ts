@@ -1,6 +1,7 @@
 /** Types shared by the local API (`server/`) and the app (`src/`). Keep this file free of Node or DOM imports. */
 
 import type { RuleDraft, RuleField, RuleKind } from './rule-draft'
+import type { PipeDraft, PipeField } from './pipe-draft'
 import type { NodeStrip, PipeStart, PipelineSnapshot, RootPill } from './node-state'
 import type { Pipe, Pipeline, Problem } from './pipeline'
 export type { NodeStrip, PipeStart, PipelineSnapshot, RootPill, Segment, SegmentState, WaitingFor, WaitingItem } from './node-state'
@@ -188,6 +189,16 @@ export type AgentUsage = {
   flags: UsageFlag[]
 }
 
+/** Settings > Agents' figures (chunk 11): the legislator and the plumber, then each project's pipes, from `usage.jsonl`. */
+export type UsageView = {
+  agents: { legislator: AgentUsage; plumber: AgentUsage }
+  projects: {
+    project: string
+    label: string
+    pipes: { id: string; name: string; kind: Pipe['kind']; model: string; effort: string; maxTurns: { base: number; perNode: number; cap: number } | null; color: string | null; icon: string | null; usage: AgentUsage | null }[]
+  }[]
+}
+
 /** A reason code gives to look at a setting, said as what it saw and what to consider. */
 export type UsageFlag = { setting: 'model' | 'maxTurns' | 'comingBack'; text: string }
 
@@ -210,7 +221,7 @@ export type EndeavorCost = {
  * What `/api/events` says changed, so the app refetches it: a project's sidebar (roots, layout,
  * drafts), or one root endeavor (any node in it, its Dialogues, its runs).
  */
-export type AppEvent = { type: 'project'; project: string } | { type: 'endeavor'; project: string; root: string } | { type: 'rules'; scope: string }
+export type AppEvent = { type: 'project'; project: string } | { type: 'endeavor'; project: string; root: string } | { type: 'rules'; scope: string } | { type: 'pipes'; project: string }
 
 /** One turn of a Dialogue as its file holds it: who spoke, their text, and a Claude turn's Findings. */
 export type DialogueTurn = { who: 'you' | 'claude' | 'code'; name: string; text: string; findings?: string }
@@ -308,6 +319,8 @@ export type ApprovalView = {
   offeredAt: string
   commit: string | null
   base: string
+  /** The pipe version the run's session was built from (chunk 11). */
+  pipeVersion?: string
   changes: FileDiff[]
   previous: { commit: string; subject: string; at: string; changes: FileDiff[] } | null
 }
@@ -390,12 +403,64 @@ export type EndeavorView = {
   suggestions: RuleSuggestion[]
   /** Open rule changes started from this node's escalated run, by rule: Change rule opens them again. */
   ruleChanges: Record<string, string>
+  /** The open plumber change started from this node's escalated run, if any: Change <pipe> pipe opens it again. */
+  pipeChange: string | null
+  /** Each pipe's colour and icon (chunk 11): the header and chips follow the pipe a node's step is on. */
+  pipeLooks: PipeLooks
 }
 
 // ---- Rules (planning/pipeline-build.md, chunk 9) ----
 
 /** Where rules are listed: a project's folder, or `user` for your own in `~/.b-aide/rules/`. */
 export type RuleScope = string
+
+/** A turn in a pipe change's conversation with the plumber (chunk 11). */
+export type PlumberTurn =
+  | { kind: 'started'; text: string }
+  | { kind: 'you'; text: string; youEdited: PipeField[] }
+  | { kind: 'plumber'; text: string; changed: PipeField[] }
+  | { kind: 'note'; text: string }
+
+/** A pipe in the Pipes tab's list: icon, colour, name and kind (decided 2026-12-10). */
+export type PipeSummary = { id: string; name: string; kind: Pipe['kind']; color: string | null; icon: string | null; change: string | null }
+
+export type PipeList = { project: string; label: string; pipes: PipeSummary[]; newChanges: { id: string; name: string }[]; problem?: string }
+
+/** A rule a pipe's page can tick. */
+export type TickableRule = { name: string; kind: RuleKind; description: string }
+
+/** A pipe's page: the pipe in effect (`null` for a new one, or Sign-off with no file), the open change, and what the form offers. */
+/** What deleting a pipe would do, or what refuses it: read when the Delete dialog opens, since it reads every root's snapshot. */
+export type PipeDeletion = { unattached: string[]; mine: string[]; refusedBy: { pipelines: string[]; roots: { id: string; title: string }[] } }
+
+export type PipePage = {
+  project: string
+  id: string | null
+  inEffect: PipeDraft | null
+  /** Its file exists on complete (Sign-off can run without one). */
+  hasFile: boolean
+  change: PipeChangeView | null
+  projectRules: TickableRule[]
+  yourRules: TickableRule[]
+  /** Pipelines that list it, by name. */
+  pipelines: string[]
+  /** What Delete pipe would say, or why it's refused. */
+  problems: { level: 'error' | 'warning'; message: string }[]
+}
+
+export type PipeChangeView = {
+  id: string
+  pipe: string | null
+  draft: PipeDraft
+  turns: PlumberTurn[]
+  working: boolean
+  failure?: RunFailure
+  problems: { level: 'error' | 'warning'; message: string }[]
+  from?: { kind: 'escalation' | 'suggestion'; project: string; node: string; label: string }
+}
+
+/** A pipe's colour and icon, for the node header and the tree map chip, by pipe ID. */
+export type PipeLooks = Record<string, { color: string | null; icon: string | null }>
 
 /** One line in a rule change's conversation with the legislator. */
 export type LegislatorTurn =

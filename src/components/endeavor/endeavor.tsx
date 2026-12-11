@@ -2,11 +2,12 @@ import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from
 import { Link } from 'react-router-dom'
 import { ArrowLeftToLine, CheckCheck, ChevronRight, Hand, ListChecks, ListStart, MessageSquare, Play, RotateCcw, X } from 'lucide-react'
 import { Card } from '@ui'
-import type { NodeStrip, RunStats, WaitingFor } from '../../../shared/api-types'
+import type { NodeStrip, PipeLooks, RunStats, WaitingFor } from '../../../shared/api-types'
+import { PipeIcon } from '../pipe-icon'
 import { Actions, type ActionItem } from '../actions'
 import { Circle } from 'lucide-react'
 import { ENDEAVOR_COLORS, PROGRESS_COLORS, StatusPill, describeActivity, type EndeavorActivity, type Progress, activityProgress, activityStyle } from '../status-pill'
-import { PipelineStrip, stepText, stripProgress } from './pipeline-strip'
+import { currentStep, PipelineStrip, stepText, stripProgress } from './pipeline-strip'
 
 /**
  * How much of an endeavor to show:
@@ -29,6 +30,8 @@ type EndeavorProps = {
   strip?: NodeStrip | null
   /** Pipe names by ID, for the strip's hover text. */
   pipeNames?: Record<string, string>
+  /** Each pipe's colour and icon (chunk 11): the header's gradient and a chip's icon follow the pipe its current step is on. */
+  pipeLooks?: PipeLooks
   /** Notification only, for a real node: what it waits on you for, which picks its icon. */
   waitingFor?: WaitingFor
   /**
@@ -109,14 +112,16 @@ function heroStyle(heroId?: string): CSSProperties {
  * ```
  */
 export function Endeavor(props: EndeavorProps) {
-  const { mode, title, activity, strip, pipeNames, waitingFor, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, cost, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
+  const { mode, title, activity, strip, pipeNames, pipeLooks, waitingFor, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, cost, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
   const style = activity ? activityStyle(activity) : waitingFor ? { color: PROGRESS_COLORS['needs-work'], icon: WAIT_ICONS[waitingFor] } : { color: ENDEAVOR_COLORS.idle, icon: Circle }
-  const pillColor = style.color
+  // The pipe the current step is on: its colour tints the header, its icon marks a chip; the status colours stay on the step and outline
+  const look = !activity && strip && pipeLooks ? pipeLooks[currentStep(strip)?.segment.pipe ?? ''] : undefined
+  const pillColor = look?.color ?? style.color
   const progress = givenProgress ?? (activity ? activityProgress(activity) : stripProgress(strip ?? null))
   const describeIt = (count?: { complete: number; total: number }) => (activity ? describeActivity(activity, progress, count) : stepText(strip ?? null, pipeNames) || summary || 'Not reached')
   const progressColor = PROGRESS_COLORS[progress]
 
-  if (mode === 'chip') return <EndeavorChip title={title} icon={style.icon} iconColor={style.color} description={describeIt(childCount)} progress={progress} />
+  if (mode === 'chip') return <EndeavorChip title={title} icon={style.icon} iconColor={style.color} look={look} description={describeIt(childCount)} progress={progress} />
 
   const isActive = mode === 'full'
   const isNotification = mode === 'notification'
@@ -261,7 +266,7 @@ export function Endeavor(props: EndeavorProps) {
  * The chip: outline and a light fill in the progress colour, then the stage's icon in the stage's colour (or the node state's, between stages) and the title. Fills the
  * height of whatever holds it, so a container like the tree map can size it.
  */
-function EndeavorChip({ title, icon: Icon, iconColor, description, progress }: { title: string; icon: typeof Circle; iconColor: string; description: string; progress: Progress }) {
+function EndeavorChip({ title, icon: Icon, iconColor, look, description, progress }: { title: string; icon: typeof Circle; iconColor: string; look?: PipeLooks[string]; description: string; progress: Progress }) {
   const color = PROGRESS_COLORS[progress]
   return (
     <span
@@ -272,7 +277,7 @@ function EndeavorChip({ title, icon: Icon, iconColor, description, progress }: {
         background: `color-mix(in srgb, ${color} 18%, var(--color-background))`,
       }}
     >
-      <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: iconColor }} aria-hidden />
+      {look?.icon ? <PipeIcon icon={look.icon} color={look.color ?? iconColor} className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: look?.color ?? iconColor }} aria-hidden />}
       {title}
     </span>
   )

@@ -246,9 +246,9 @@ function PipelineEditor({ dir, view, pipeline, base, reload, onNotice }: { dir: 
                 <div className="flex flex-row items-center gap-1.5">
                   <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-text-muted" aria-hidden />
                   <span className="text-xs text-text-muted">{i + 1}</span>
-                  <span className="font-medium truncate" title={step.pipe}>
+                  <Link to={`/pipes/project/${encodeURIComponent(view.label)}/${encodeURIComponent(step.pipe)}`} draggable={false} className="font-medium truncate hover:underline" title={`Open ${label(step.pipe)}'s page`}>
                     {label(step.pipe)}
-                  </span>
+                  </Link>
                   {!signOff && (
                     <button type="button" onClick={() => setSteps((s) => s.filter((_, j) => j !== i))} className="ml-auto rounded p-0.5 text-text-muted hover:bg-hover-1 hover:text-text" title={`Take ${label(step.pipe)} off this pipeline (the pipe itself stays)`}>
                       <X className="h-4 w-4" />
@@ -289,7 +289,12 @@ function PipelineEditor({ dir, view, pipeline, base, reload, onNotice }: { dir: 
             </select>
           </li>
         </ol>
-        <p className="text-xs text-text-muted">Drag to reorder. Pipes are made on their own tab (not built yet); taking one off here leaves the pipe and its rules as they are.</p>
+        <p className="text-xs text-text-muted">Drag to reorder. Pipes are made on the{' '}
+          <Link className="underline hover:text-text" to={`/pipes/project/${encodeURIComponent(view.label)}`}>
+            Pipes tab
+          </Link>
+          ; taking one off here leaves the pipe and its rules as they are.
+        </p>
       </section>
 
       {(errors.length > 0 || warnings.length > 0) && (

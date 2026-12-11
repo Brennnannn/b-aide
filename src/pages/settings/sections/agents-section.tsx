@@ -3,8 +3,11 @@ import { Button, FormField, SelectField, type SelectOption } from '@ui'
 import { AGENTS, connectionLabel, modelLabel, modelRef, parseModelRef, providerOf, type AgentDefinition, type AgentId, type Settings } from '../settings-model'
 import { useConnections } from './accounts-section'
 import { Hint, ToggleChip, useSettingsForm } from './shared'
-import type { AgentUsage, UsageFlag } from '../../../../shared/api-types'
-import { SAMPLE_USAGE } from '../sample-usage'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import type { AgentUsage, UsageFlag, UsageView } from '../../../../shared/api-types'
+import { api } from '../../../lib/api'
+import { PipeIcon } from '../../../components/pipe-icon'
 import type { SettingsSection } from '../settings-section'
 
 const AGENT_ICONS: Record<AgentId, React.ComponentType<{ className?: string }>> = {
@@ -14,13 +17,37 @@ const AGENT_ICONS: Record<AgentId, React.ComponentType<{ className?: string }>> 
 
 const turnsValidation = (value: unknown) => (/^\d+$/.test(String(value)) ? undefined : ['A whole number'])
 
+/** No runs yet: every figure zero. */
+const noUsage = (agent: string): AgentUsage => ({
+  agent,
+  since: null,
+  runs: 0,
+  turns: { median: 0, p90: 0, limit: 0, hitLimit: 0 },
+  costUsd: { median: 0, total: 0 },
+  startupTokens: 0,
+  outcomes: { success: 0, turnLimit: 0, crash: 0, contextFull: 0, usageLimit: 0, stopped: 0 },
+  comingBack: { fresh: 0, warm: 0, warmHits: 0, small: 0, retry: 0 },
+  flags: [],
+})
+
+/** The figures from `usage.jsonl` (chunk 11), read once when the section opens. */
+function useUsage() {
+  const [usage, setUsage] = useState<UsageView | null>(null)
+  useEffect(() => {
+    api.usage().then(setUsage).catch(() => setUsage(null))
+  }, [])
+  return usage
+}
+
 export function AgentsSection() {
+  const usage = useUsage()
   return (
     <div className="flex flex-col gap-4">
       {AGENTS.map((agent) => (
-        <AgentRow key={agent.id} agent={agent} />
+        <AgentRow key={agent.id} agent={agent} usage={usage?.agents[agent.id] ?? noUsage(agent.id)} />
       ))}
-      <ComingBack />
+      <ComingBack usage={usage} />
+      {usage?.projects.map((p) => <ProjectPipes key={p.project} project={p} />)}
       <Hint>
         Changes apply to new sessions. Running sessions, and sessions resumed later, keep what they started with. The figures under each setting
         come from the runs made with it; every run records what it ran with, so after a change they start again, with the old figures on a
@@ -40,14 +67,12 @@ function useAgentProblem(agentId: AgentId): string | null {
   return null
 }
 
-function AgentRow({ agent }: { agent: AgentDefinition }) {
+function AgentRow({ agent, usage }: { agent: AgentDefinition; usage: AgentUsage }) {
   const { form, setFormField } = useSettingsForm()
   const connections = useConnections()
   const settings = form.agents[agent.id]
   const problem = useAgentProblem(agent.id)
   const Icon = AGENT_ICONS[agent.id]
-  // TEMPORARY: sample evidence until the API reads ~/.b-aide/usage.jsonl
-  const usage = SAMPLE_USAGE[agent.id]
   // Coming-back flags show on the Coming back card, where its settings are
   const flagCount = usage.flags.filter((flag) => flag.setting !== 'comingBack').length
 
@@ -228,8 +253,8 @@ function TurnsEvidence({ usage }: { usage: AgentUsage }) {
  * how each agent's returns went: started fresh, resumed warm (with its cache hits), resumed
  * small, or Retry. They split per agent only if the evidence says so.
  */
-function ComingBack() {
-  const agents = AGENTS.map((agent) => ({ agent, usage: SAMPLE_USAGE[agent.id] }))
+function ComingBack({ usage: view }: { usage: UsageView | null }) {
+  const agents = AGENTS.map((agent) => ({ agent, usage: view?.agents[agent.id] ?? noUsage(agent.id) }))
   const flags = agents.flatMap(({ usage }) => usage.flags.filter((flag) => flag.setting === 'comingBack'))
   return (
     <div className={`rounded-xl border p-4 flex flex-col gap-3 ${flags.length ? 'border-warning/60' : 'border-trim'}`}>
@@ -273,6 +298,41 @@ function ComingBack() {
       </table>
       <Flags flags={flags} />
     </div>
+  )
+}
+
+/**
+ * A project's pipes, one card each (chunk 11, decided 2026-12-10): read-only, since a pipe's model,
+ * effort and turns live on its page, with the figures of its runs, kept by pipe ID.
+ */
+function ProjectPipes({ project }: { project: UsageView['projects'][number] }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="text-sm font-semibold uppercase tracking-wider text-text-muted">{project.label}’s pipes</h3>
+      {project.pipes.map((pipe) => (
+        <div key={pipe.id} className="rounded-xl border border-trim p-4 flex flex-col gap-2" style={pipe.color ? { borderColor: `${pipe.color}80` } : undefined}>
+          <div className="flex flex-row items-center gap-2">
+            <PipeIcon icon={pipe.icon} color={pipe.color} kind={pipe.kind} />
+            <h4 className="font-medium">{pipe.name}</h4>
+            <span className="text-xs text-text-muted">{pipe.kind === 'sign-off' ? 'built in' : pipe.kind}</span>
+            <Link to={`/pipes/project/${encodeURIComponent(project.label)}/${encodeURIComponent(pipe.id)}`} className="ml-auto text-xs text-primary hover:underline">
+              Edit on its page
+            </Link>
+          </div>
+          {pipe.usage && pipe.maxTurns ? (
+            <>
+              <Hint>
+                {modelLabel(pipe.model)}, effort {pipe.effort} · turns {pipe.maxTurns.base} + {pipe.maxTurns.perNode} per node, cap {pipe.maxTurns.cap}
+              </Hint>
+              <RunsEvidence usage={pipe.usage} />
+              <TurnsEvidence usage={pipe.usage} />
+            </>
+          ) : (
+            <Hint>Mechanical: no agent, so no model or turns. Its work is its rules’ steps.</Hint>
+          )}
+        </div>
+      ))}
+    </section>
   )
 }
 

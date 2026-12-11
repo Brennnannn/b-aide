@@ -18,6 +18,7 @@ import { readCatalog } from './catalog'
 import { approvalDraft, failedExit, offerThrough, passOffer, stepContext, unitBase, type ExitRun, type OfferResult } from './exit'
 import { advance, markAbortedAtConfirm, markContinue, markRetry, markSkip, mechanicalRulesFor, planProcedure, stepsGoing, stopStep } from './mechanical'
 import { pipeBreadcrumb, pipeTools, unitTreeText } from './tools'
+import { pipeVersion } from '../pipes/store'
 
 /**
  * The agent-pipe runner (planning/pipeline-build.md, chunk 3): any agent pipe of a root's
@@ -181,9 +182,16 @@ async function pipeJob(ctx: RunContext, trigger: Trigger): Promise<AgentJob> {
     claudeMd: true,
     maxTurns: Math.min(pipe.maxTurns.cap, pipe.maxTurns.base + pipe.maxTurns.perNode * context.nodes.length),
     tools: pipeTools(ctx.settings),
+    pipeVersion: () => readState(dir).pipeRuns[key]?.pipeVersion,
     // A Start is a new run on the unit as its files are now: a warm session from an earlier run would carry its stale context (found 2026-12-10)
     forceFresh: editedByHand || trigger.kind === 'start' || (trigger.kind === 'note' && Boolean(trigger.fresh)),
     fresh: async () => {
+      // The pipe version this session's system text is built from (chunk 11)
+      const version = signOff ? undefined : await pipeVersion(dir, pipe.id)
+      updateState(dir, (s) => {
+        const r = s.pipeRuns[key]
+        if (r && version) r.pipeVersion = version
+      })
       const parts = templateParts('pipe.first-message')
       const artifact = await incomingArtifact(ctx)
       const step = ctx.settings.snapshot.pipes[ctx.index]!
@@ -455,9 +463,10 @@ async function startMechanical(ctx: RunContext) {
   const record = readState(ctx.dir).pipeRuns[key]!
   const catalog = await readCatalog(ctx.dir)
   const procedure = await planProcedure({ worktree: ctx.worktree, base: record.base!, rules: mechanicalRulesFor(ctx.pipe.id, catalog), at: 'pipe' })
+  const version = await pipeVersion(ctx.dir, ctx.pipe.id)
   updateState(ctx.dir, (s) => {
     const r = s.pipeRuns[key]
-    if (r) Object.assign(r, { status: 'running', procedure })
+    if (r) Object.assign(r, { status: 'running', procedure, ...(version ? { pipeVersion: version } : {}) })
   })
   emit({ type: 'endeavor', project: ctx.dir, root: ctx.root })
   void proceed(ctx)
@@ -615,6 +624,40 @@ export async function onRuleSaved(dir: string, pipeId: string, unit: string, rul
     text: `${name} ${what} \`${rule}\` with the legislator${commit ? ` (commit ${commit.slice(0, 7)} on \`${await completeBranch(dir)}\`)` : ''}, and its count starts again. Your next offer runs the rules as they are now.${diff ? `\n\n\`\`\`diff\n${diff.trim()}\n\`\`\`` : ''}`,
   })
   await launch(ctx, { kind: 'note', text: `${name} ${what} \`${rule}\` with the legislator; your conversation has its diff. Your mechanical rules are read again at your next offer, so offer again once your work is ready for it.` })
+}
+
+/**
+ * Change <pipe> pipe, saved (decided 2026-12-10, chunk 11): the run restarts fresh by itself, its
+ * work kept, so the new prompt, tools and model apply. B-aide writes a turn with the commit and
+ * `pipe.md`'s diff, and the escalated rules' counts start again.
+ */
+export async function onPipeSaved(dir: string, pipeId: string, unit: string, commit: string | null) {
+  const key = runKey(pipeId, unit)
+  const record = readState(dir).pipeRuns[key]
+  if (!record) return
+  updateState(dir, (s) => {
+    const r = s.pipeRuns[key]
+    if (!r) return
+    for (const rule of r.escalated ?? []) if (r.failures) delete r.failures[rule]
+    r.escalated = []
+  })
+  if (isRunning(dir, key) || record.status === 'running') return
+  const ctx = await runContext(dir, pipeId, unit)
+  const name = await yourName(dir)
+  const diff = commit ? await gitMaybe(dir, ['show', '--format=', commit, '--', `b-aide/pipes/${pipeId}/pipe.md`]) : null
+  appendTurn(dir, ctx.tree, unit, pipeId, {
+    name: 'B-aide',
+    text: `${name} changed ${ctx.context.name}'s pipe with the plumber${commit ? ` (commit ${commit.slice(0, 7)} on \`${await completeBranch(dir)}\`)` : ''}. The run restarts fresh with the pipe as saved; its work is kept, and the escalated counts start again.${diff?.trim() ? `\n\n\`\`\`diff\n${diff.trim()}\n\`\`\`` : ''}`,
+  })
+  await launch(ctx, { kind: 'note', fresh: true, text: `${name} changed your pipe (its instructions are new: you're starting fresh) after your rules escalated; your conversation has the diff. Your work so far is in your worktree. Carry on from it, and offer again once it's ready.` })
+}
+
+/** Change <pipe> pipe, cancelled: the run is told, and stays escalated. */
+export async function onPipeChangeCancelled(dir: string, pipeId: string, unit: string) {
+  if (!readState(dir).pipeRuns[runKey(pipeId, unit)]) return
+  const ctx = await runContext(dir, pipeId, unit)
+  appendTurn(dir, ctx.tree, unit, pipeId, { name: 'B-aide', text: `${await yourName(dir)} cancelled the change to ${ctx.context.name}'s pipe: it stays as it was, and this run stays escalated.` })
+  emit({ type: 'endeavor', project: dir, root: ctx.root })
 }
 
 /** Change rule, cancelled: the run is told, and stays escalated. */

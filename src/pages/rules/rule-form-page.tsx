@@ -180,7 +180,7 @@ function RuleEditor({ where, name, page }: { where: RulesWhere; name: string | n
               </div>
             ) : (
               <fieldset disabled={working} className="flex flex-col gap-6 min-w-0 border-0 p-0 m-0 disabled:opacity-80">
-                <Pipes page={page} scope={where.scope} />
+                <Pipes page={page} scope={where.scope} project={where.label} />
                 {inEffect && changed.size > 0 && <ChangesSummary inEffect={inEffect} draft={draft} changed={[...changed]} />}
                 <Marked field="name">
                   <FormField<RuleForm> fieldName="name" label="Name" className="p-2" placeholder="color-tokens" validation={(value) => required(value) ?? ruleName(value)} />
@@ -241,13 +241,24 @@ function RuleEditor({ where, name, page }: { where: RulesWhere; name: string | n
 }
 
 /** Where the rule is attached: read here; attaching is on each pipe's page (pipeline.md, Where rules live). */
-function Pipes({ page, scope }: { page: RulePage; scope: string }) {
+function Pipes({ page, scope, project }: { page: RulePage; scope: string; project: string }) {
   if (!page.inEffect) return null
   return (
     <p className="text-sm text-text-muted">
-      {page.pipes.length
-        ? `On ${page.pipes.map((p) => (p.project ? `${p.project} › ${p.pipeName}` : p.pipeName)).join(', ')}.`
-        : scope === 'user'
+      {page.pipes.length ? (
+        <>
+          On{' '}
+          {page.pipes.map((p, i) => (
+            <span key={`${p.project ?? ''}/${p.pipe}`}>
+              {i > 0 && ', '}
+              <Link className="underline hover:text-text" to={`/pipes/project/${encodeURIComponent(p.project ?? project)}/${encodeURIComponent(p.pipe)}`}>
+                {p.project ? `${p.project} › ${p.pipeName}` : p.pipeName}
+              </Link>
+            </span>
+          ))}
+          .
+        </>
+      ) : scope === 'user'
           ? 'Unattached: on no pipe of any project.'
           : 'Unattached: no pipe lists it.'}{' '}
       Rules are attached on each pipe’s page.

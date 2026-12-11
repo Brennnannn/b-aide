@@ -80,6 +80,8 @@ export type AgentJob = {
   resumed: (sessionId: string) => Promise<string>
   /** Never resume (after a hand edit to what the session saw). */
   forceFresh?: boolean
+  /** The pipe version its system text was built from, for the usage log (chunk 11). */
+  pipeVersion?: () => string | undefined
   longTools?: boolean
   /** What the app is told when the run changes; its root's endeavor by default. */
   event?: AppEvent
@@ -234,7 +236,7 @@ async function onRunEnd(job: AgentJob, session: LiveSession, record: SessionReco
   logRun({
     project: job.dir,
     agent: job.agent,
-    ...(job.pipe ? { pipe: job.pipe.id, unit: job.pipe.unit } : {}),
+    ...(job.pipe ? { pipe: job.pipe.id, unit: job.pipe.unit, ...(job.pipeVersion?.() ? { pipeVersion: job.pipeVersion() } : {}) } : {}),
     for: job.for,
     session: record.id,
     how: meta.how,

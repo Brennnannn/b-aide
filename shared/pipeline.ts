@@ -41,7 +41,8 @@ export const PIPE_DEFAULTS = {
   maxTurns: { base: 40, perNode: 20, cap: 150 } satisfies TurnLimit,
 }
 
-type PipeBase = { id: string; name: string; rules: string[]; copiedFrom: CopiedFrom | null }
+/** `color` is any CSS colour (decided 2026-12-09); `null` when the pipe has none. Its icon is `icon.svg` beside `pipe.md`. */
+type PipeBase = { id: string; name: string; rules: string[]; copiedFrom: CopiedFrom | null; color: string | null }
 export type AgentPipe = PipeBase & { kind: 'agent'; tools: string[]; model: string; effort: string; maxTurns: TurnLimit; prompt: string }
 export type MechanicalPipe = PipeBase & { kind: 'mechanical' }
 /** `b-aide/pipes/sign-off/pipe.md`: rules and model settings only; its prompt is B-aide's. */
@@ -56,6 +57,7 @@ export const signOffDefault = (): SignOffPipe => ({
   kind: 'sign-off',
   rules: [],
   copiedFrom: null,
+  color: null,
   model: PIPE_DEFAULTS.model,
   effort: PIPE_DEFAULTS.effort,
   maxTurns: { ...PIPE_DEFAULTS.maxTurns },
@@ -213,10 +215,11 @@ export function parsePipe(id: string, text: string): Parsed<Pipe> {
   const read = frontmatter(text, place, `pipes/${id}/pipe.md`)
   if ('level' in read) return { value: null, problems: [...problems, read] }
   const f = fields(read.data, place, problems)
-  const base = { id, rules: f.strings('rules', []), copiedFrom: f.copiedFrom() }
+  const color = f.string('color', '').trim()
+  const base = { id, rules: f.strings('rules', []), copiedFrom: f.copiedFrom(), color: color || null }
 
   if (id === SIGN_OFF) {
-    f.unknown(['name', 'kind', 'rules', 'model', 'effort', 'maxTurns', 'copiedFrom'], "Sign-off's pipe.md")
+    f.unknown(['name', 'kind', 'rules', 'model', 'effort', 'maxTurns', 'copiedFrom', 'color'], "Sign-off's pipe.md")
     if (read.data.kind !== undefined) f.error("Sign-off's kind is built in: remove `kind`.")
     if (read.body.trim()) problems.push({ level: 'warning', place, message: "Sign-off's prompt is B-aide's: the text under its frontmatter is ignored." })
     return {
@@ -229,12 +232,12 @@ export function parsePipe(id: string, text: string): Parsed<Pipe> {
   if (!name.trim()) f.error('A pipe needs a `name`.')
   const kind = read.data.kind
   if (kind === 'mechanical') {
-    f.unknown(['name', 'kind', 'rules', 'copiedFrom'], 'A mechanical pipe')
+    f.unknown(['name', 'kind', 'rules', 'copiedFrom', 'color'], 'A mechanical pipe')
     if (read.body.trim()) problems.push({ level: 'warning', place, message: 'A mechanical pipe has no prompt: the text under its frontmatter is ignored.' })
     return { value: { ...base, name, kind: 'mechanical' }, problems }
   }
   if (kind !== 'agent') f.error(`\`kind\` must be \`agent\` or \`mechanical\`${kind === undefined ? '' : `, not \`${String(kind)}\``}.`)
-  f.unknown(['name', 'kind', 'tools', 'model', 'effort', 'maxTurns', 'rules', 'copiedFrom'], 'An agent pipe')
+  f.unknown(['name', 'kind', 'tools', 'model', 'effort', 'maxTurns', 'rules', 'copiedFrom', 'color'], 'An agent pipe')
   return {
     value: {
       ...base,

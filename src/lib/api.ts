@@ -1,4 +1,5 @@
-import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView, RuleList, RulePage, PipelinesView } from '../../shared/api-types'
+import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView, RuleList, RulePage, PipelinesView, PipeDeletion, PipeList, PipePage, UsageView } from '../../shared/api-types'
+import type { PipeDraft } from '../../shared/pipe-draft'
 import type { PipelineStep } from '../../shared/pipeline'
 import type { RuleDraft } from '../../shared/rule-draft'
 import type { Settings } from '../../shared/settings'
@@ -64,6 +65,24 @@ export const api = {
   savePipeline: (project: string, opts: { id: string; base: string | null; name: string; pipes: PipelineStep[] }) => request<{ commit: string }>('POST', '/api/pipelines/save', { project, ...opts }),
   makeDefaultPipeline: (project: string, id: string, base: string | null) => request<{ commit: string }>('POST', '/api/pipelines/default', { project, id, base }),
   deletePipeline: (project: string, id: string, base: string | null) => request<{ commit: string }>('POST', '/api/pipelines/delete', { project, id, base }),
+
+  /** Settings > Agents' figures, from usage.jsonl (chunk 11). */
+  usage: () => request<UsageView>('GET', '/api/usage'),
+
+  // Pipes (chunk 11)
+  pipes: (project: string) => request<PipeList>('GET', `/api/pipes?${new URLSearchParams({ project })}`),
+  pipe: (project: string, id: string | null, change: string | null) =>
+    request<PipePage>('GET', `/api/pipes/pipe?${new URLSearchParams({ project, ...(id ? { id } : {}), ...(change ? { change } : {}) })}`),
+  pipeDeletion: (project: string, id: string) => request<PipeDeletion>('GET', `/api/pipes/deletion?${new URLSearchParams({ project, id })}`),
+  pipeMessage: (project: string, opts: { id?: string; pipe: string | null; form: PipeDraft; text: string }) => request<{ id: string }>('POST', '/api/pipes/message', { project, ...opts }),
+  savePipe: (project: string, opts: { id?: string; pipe: string | null; form: PipeDraft }) => request<{ commit: string | null; pipe: string }>('POST', '/api/pipes/save', { project, ...opts }),
+  cancelPipe: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/pipes/cancel', { project, id }),
+  retryPipe: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/pipes/retry', { project, id }),
+  stopPipe: (project: string, id: string) => request<{ ok: boolean }>('POST', '/api/pipes/stop', { project, id }),
+  deletePipe: (project: string, pipe: string) => request<{ commit: string; unattached: string[] }>('POST', '/api/pipes/delete', { project, pipe }),
+  /** Change <pipe> pipe on an escalated card: opens (or joins) the plumber's change on the run's pipe, with the case. */
+  changePipe: (project: string, id: string) => request<{ id: string; pipe: string }>('POST', '/api/endeavor/change-pipe', { project, id }),
+  acceptPipeSuggestion: (project: string, id: string, suggestion: string) => request<{ id: string; pipe: string }>('POST', '/api/endeavor/pipe-suggestion', { project, id, suggestion }),
 
   // Rules (chunk 9): `scope` is a project's folder, or `user`
   rules: (scope: string) => request<RuleList>('GET', `/api/rules?${new URLSearchParams({ scope })}`),

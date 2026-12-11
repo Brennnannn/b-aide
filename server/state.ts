@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import type { LegislatorTurn, ProcedureStep, RuleSuggestion } from '../shared/api-types'
+import type { LegislatorTurn, PlumberTurn, ProcedureStep, RuleSuggestion } from '../shared/api-types'
+import type { PipeDraft } from '../shared/pipe-draft'
 import type { RuleDraft } from '../shared/rule-draft'
 import { configDir, projectKey, writeJsonAtomic } from './config'
 
@@ -110,6 +111,8 @@ export type PipeRunRecord = {
   escalated?: string[]
   /** Your overrides: each rule counts as passed until the approval lands, which records them as trailers. */
   overrides?: { rule: string; reason: string }[]
+  /** The pipe version its session's system text was built from: the last commit on `complete` that changed `b-aide/pipes/<id>/` (chunk 11). */
+  pipeVersion?: string
   /** Why it couldn't start (its pipe.md has errors, say); failed with this, and Retry starts it again. */
   problem?: string
   /**
@@ -163,6 +166,8 @@ export type ProjectState = {
   pipeRuns: Record<string, PipeRunRecord>
   /** Open rule changes with the legislator, by change ID (planning/pipeline-build.md, chunk 9). */
   ruleChanges: Record<string, RuleChangeRecord>
+  /** Open changes to pipes, the plumber's (planning/pipeline-build.md, chunk 11). */
+  pipeChanges: Record<string, PipeChangeRecord>
   /** Runs' `suggest_change` suggestions, until you act on them. */
   suggestions: RuleSuggestion[]
 }
@@ -195,7 +200,34 @@ export type RuleChangeRecord = {
   createdAt: string
 }
 
-const empty = (): ProjectState => ({ worktrees: {}, sessions: {}, dialogueSessions: {}, runs: {}, drafts: [], pending: {}, pipeRuns: {}, ruleChanges: {}, suggestions: [] })
+/**
+ * One open change to a pipe (decided 2026-12-10, chunk 11): the plumber works in `worktree`, a
+ * worktree detached at `complete`'s tip, and the draft is the files under `b-aide/pipes/<folder>/`
+ * there, plus `mine`, your rules ticked for it. Kept until Save or Cancel.
+ */
+export type PipeChangeRecord = {
+  id: string
+  /** The pipe it changes, by ID, or `null` for a new pipe. */
+  pipe: string | null
+  /** The draft's folder: the pipe's ID, or a new pipe's ID as its name makes it (`''` before it has one). */
+  folder: string
+  worktree: string
+  /** The `complete` commit the draft was taken in from; Save refuses if the pipe changed on `complete` since. */
+  base: string | null
+  /** Your rules ticked on the page, written to attachments.json at Save. */
+  mine: string[]
+  /** A new pipe's draft before it has a name (so no folder yet). */
+  unnamed?: PipeDraft
+  turns: PlumberTurn[]
+  seen: PipeDraft | null
+  before?: PipeDraft | null
+  started?:
+    | { kind: 'escalation'; project: string; pipe: string; unit: string; root: string; node: string; label: string; material: string; snapshot: string }
+    | { kind: 'suggestion'; project: string; suggestion: string; root: string; node: string; label: string; material: string; snapshot: string }
+  createdAt: string
+}
+
+const empty = (): ProjectState => ({ worktrees: {}, sessions: {}, dialogueSessions: {}, runs: {}, drafts: [], pending: {}, pipeRuns: {}, ruleChanges: {}, pipeChanges: {}, suggestions: [] })
 
 const cache = new Map<string, ProjectState>()
 

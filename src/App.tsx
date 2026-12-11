@@ -7,6 +7,9 @@ import { ChooseProjectPage, ProjectsNav } from './pages/endeavors/projects-nav'
 import { EndeavorNav, EndeavorPage } from './pages/endeavors/endeavor-nav'
 import { PipelinesIndex, PipelinesPage } from './pages/pipelines/pipeline-page'
 import { PipelinesNav } from './pages/pipelines/pipelines-nav'
+import { PipePage } from './pages/pipes/pipe-page'
+import { PipesNav } from './pages/pipes/pipes-nav'
+import { PipesIndex, PipesPage } from './pages/pipes/pipes-page'
 import { RuleFormPage } from './pages/rules/rule-form-page'
 import { RulesNav } from './pages/rules/rules-nav'
 import { RulesIndex, RulesPage } from './pages/rules/rules-page'
@@ -39,6 +42,16 @@ const router = createBrowserRouter([
           { path: 'user', element: <RulesPage /> },
           { path: 'user/new', element: <RuleFormPage /> },
           { path: 'user/:name', element: <RuleFormPage /> },
+        ],
+      },
+      {
+        path: '/pipes',
+        element: <PipesNav />,
+        children: [
+          { index: true, element: <PipesIndex /> },
+          { path: 'project/:project', element: <PipesPage /> },
+          { path: 'project/:project/new', element: <PipePage /> },
+          { path: 'project/:project/:id', element: <PipePage /> },
         ],
       },
       {

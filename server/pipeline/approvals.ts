@@ -45,6 +45,12 @@ export type ApprovalDraft = {
   trailers?: string[]
 }
 
+/** `B-aide-Pipe-Version:` (chunk 11): the pipe version the run's session was built from, so the record of how a root ran is kept. */
+const versionTrailer = (dir: string, draft: Pick<ApprovalDraft, 'pipe' | 'unit'>) => {
+  const version = readState(dir).pipeRuns[runKey(draft.pipe.id, draft.unit)]?.pipeVersion
+  return version ? [`B-aide-Pipe-Version: ${version}`] : []
+}
+
 /** Folders only the legislator and the plumber change: an approval after the merge may not touch them (decided 2026-12-10). */
 export const GUARDED = ['b-aide/rules/', 'b-aide/pipes/', 'b-aide/pipelines/']
 
@@ -114,7 +120,7 @@ async function buildOn(draft: ApprovalDraft, worktree: string, tip: string, prev
     const saved = await commitTree(dir, tip, [{ path: conversation, content: conversationText }], commitMessage(`Conversation: ${draft.pipe.name} on ${title}`, { agent: draft.agent }))
     if (saved) parent = saved
   }
-  const message = commitMessage(draft.subject, { body: draft.summary, trailers: [...approvalTrailers(draft.pipe.id, draft.unit, draft.noNodes ? [] : draft.nodes), ...(draft.overrides ?? []).map((o) => `B-aide-Override: ${o.rule} (${o.reason.replace(/\s+/g, ' ').trim()})`), ...(draft.trailers ?? [])], agent: draft.agent })
+  const message = commitMessage(draft.subject, { body: draft.summary, trailers: [...approvalTrailers(draft.pipe.id, draft.unit, draft.noNodes ? [] : draft.nodes), ...(draft.overrides ?? []).map((o) => `B-aide-Override: ${o.rule} (${o.reason.replace(/\s+/g, ' ').trim()})`), ...versionTrailer(dir, draft), ...(draft.trailers ?? [])], agent: draft.agent })
   const close = async () => (conversationText !== null ? await commitTree(dir, parent, [{ path: conversation, content: null }], commitMessage(`Close conversation: ${draft.pipe.name} on ${title}`, { agent: draft.agent })) : null)
 
   if (draft.unit.includes('@')) {

@@ -27,7 +27,7 @@ Built 2026-11-23, reviewed and revised 2026-11-25. It's in `src/components/notif
 
 Built 2026-12-08 (chunk 4 of [pipeline-build.md](pipeline-build.md)), **needs your review cold**: look at it in the app before reading the rest of this section. If it isn't clear on its own, the design in [pipeline.md](conceptual/pipeline.md#where-a-node-is) gets reworked rather than explained.
 
-- **Reviewed 2026-12-09, made minimal (your calls):** no tiles, no pill and no sidebar dot. A card says its step and next action, "Check | Reply", red while the action is yours (`src/components/endeavor/pipeline-strip.tsx`); hovering lists every step, one per line ("Dialogue | Complete", "Sign-off | Unreached"). The pill is still worked out server-side, for notifications only. **Four colours** (decided 2026-12-09) for the step, the card's outline and the tree map's chip: red when the next action is yours (Reply, Accept, Start, Retry; a failed run is Retry), yellow while it carries on without you (Running, Paused, Stale), green Complete, grey Unreached. The outline is the node's own step; the child count and the map's green lines count a node once it and everything under it is complete. The header's gradient is grey until pipes have colours (see chunk 11 in [pipeline-build.md](pipeline-build.md)).
+- **Reviewed 2026-12-09, made minimal (your calls):** no tiles, no pill and no sidebar dot. A card says its step and next action, "Check | Reply", red while the action is yours (`src/components/endeavor/pipeline-strip.tsx`); hovering lists every step, one per line ("Dialogue | Complete", "Sign-off | Unreached"). The pill is still worked out server-side, for notifications only. **Four colours** (decided 2026-12-09) for the step, the card's outline and the tree map's chip: red when the next action is yours (Reply, Accept, Start, Retry; a failed run is Retry), yellow while it carries on without you (Running, Paused, Stale), green Complete, grey Unreached. The outline is the node's own step; the child count and the map's green lines count a node once it and everything under it is complete. Since chunk 11 (2026-12-10) the header's gradient takes the colour of the pipe the step is on, and grey for a pipe without one.
 - **The hero animation** works again: the work pane stays mounted within a root and draws the next node's card from what it already knows while it loads (it had been lost when the pane moved to real data).
 - **Actions** in generic words: **Start <pipe>** (red where your Start is asked for, muted where your press would reopen an approved unit), Stop, Retry. The message box replies, declines, or starts the earliest pipe your press works for, as before.
 - **The approval view** (`src/components/endeavor/approval-view.tsx`) sits in the card's body while a run waits for your Accept: the agent's summary, **What lands** (the commit's diff against the branch's tip when it was offered), **Since <pipe>'s last accepted** (the same files against its previous approval of the unit), then **Accept <pipe>** and **Decline**. Decline puts you in the message box, whose words go to the agent. A root keeps all its nodes in one file, so both diffs show that file, other nodes' changes included.
@@ -121,6 +121,24 @@ Built 2026-12-10 (chunk 10 of [pipeline-build.md](pipeline-build.md)), **needs y
 - **Save** commits `Pipeline: change|rename <id>` with one line per change. A refusal shows beside Save: the checks, an uncommitted copy of the file in your project folder, or "changed on main since you opened it", with **Reload**. Leaving with unsaved edits asks first.
 - **What happens if:** a `<select>` of cases (every pipe approving; each pipe's concern at each earlier one, on node A; you sending Sign-off back to each pipe; each pipe failing) and a table: Step, Pipe, What happens, On, Stops counting (yellow), Waits on you (red). It walks the row as you've edited it, before Save.
 - **Open:** whether the row should wrap onto lines (it does now) or scroll sideways; the table is long, since a node pipe on five nodes takes three rows; no empty state beyond a sentence until your library (chunk 12) lets a pipeline join a project.
+
+## The Pipes tab, a pipe's page and the plumber
+
+Built 2026-12-10 (chunk 11 of [pipeline-build.md](pipeline-build.md)), **needs your review**. To try it: run B-aide, open **Pipes** (between Rules and Pipelines), pick a project.
+
+- **The list** (`src/pages/pipes/pipes-page.tsx`): one card per pipe with its icon, colour, name and kind; Sign-off last, "built in". **New pipe** in the sidebar opens a blank page.
+- **A pipe's page** (`pipe-page.tsx`): the form in two thirds, the plumber in the last (the legislator's chat, generalised in `legislator-chat.tsx`). Name with the ID under it; kind as a toggle on a new pipe, fixed text after; colour (native picker, "No colour") and icon ("Choose icon" searches Lucide's 1,900 icons by name and tag, from the CDN; offline it says so); base prompt, built-in tools, model, effort and the three turn numbers for an agent pipe; then **Project rules** and **Yours** as tick lists, each name linking to its rule page. A bar down a field's left marks it changed from the version in effect. Save / Cancel under the form; **Delete pipe** top right opens a dialog that checks what uses it first, then either names the pipelines and running roots that refuse it or the rules left unattached and your attachments that come off.
+- **Sign-off's page** has its rules, model, effort, turns and looks, and no plumber.
+- **The plumber** drafts in the form as it goes; you can edit there too, and your edits go with your next message. It can't tick rules or set looks: those are yours (your call). When it changes nothing it says so and tells you what to do on the form.
+- **Change <pipe> pipe** on an escalated card (beside Change <rule> and Override) opens the pipe's page with the case and "Back to <pipe> on <root>". Save restarts that run fresh by itself and writes a B-aide turn with the commit and the `pipe.md` diff into its conversation.
+- **Pipe looks elsewhere:** the node header's gradient takes the colour of the pipe its current step is on, the tree map's chip its icon; pipes without them keep today's look. The approval view shows "pipe version <hash>".
+- **Settings > Agents:** real figures from `usage.jsonl` on the legislator and plumber cards; below them each project's pipes, one read-only card each, with its settings, its figures and "Edit on its page". The sample figures are gone.
+- **Links:** a Pipelines row's pipe name, and each pipe listed on a rule's page, open the pipe's page.
+
+**Open:**
+- The plumber's replies are shown as plain text, so its Markdown lists and bold show as `-` and `**` (the legislator's do too).
+- Saves and Delete take several seconds on this machine (git on Windows); the button says Saving… meanwhile.
+- A pipe added from the Pipelines tab goes after Sign-off (chunk 10's picker); drag it into place.
 
 ## The Rules tab and the legislator, on real data
 
@@ -234,7 +252,7 @@ Built 2026-12-03, needs your review. Design in [language.md](language.md#folders
 
 ## 9. Usage view and endeavor stats
 
-Built 2026-12-03, needs your review. Design in [agents.md](agents.md#measuring-and-tuning). Sample figures (temporary): `src/pages/settings/sample-usage.ts` and the two constants in `general-sections.tsx`.
+Built 2026-12-03, needs your review. Design in [agents.md](agents.md#measuring-and-tuning). Since chunk 11 (2026-12-10) Settings > Agents reads real figures from `usage.jsonl` (`server/usage.ts`); the two constants in `general-sections.tsx` are still samples.
 
 - **The Usage view is Settings > Agents** (decided 2026-12-03): no separate view. Each agent's card puts its evidence under the setting it informs, so you read and tune in one place:
   - Under **Model / Effort**: runs since the settings took effect, the median and total cost, the startup context, and the outcomes (succeeded, hit the turn limit, stopped…). Fewer than 10 runs says "too few runs to judge yet", and nothing is flagged.
