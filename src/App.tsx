@@ -5,6 +5,8 @@ import { SettingsProvider } from './lib/settings-context'
 import { StatusProvider } from './lib/status-context'
 import { ChooseProjectPage, ProjectsNav } from './pages/endeavors/projects-nav'
 import { EndeavorNav, EndeavorPage } from './pages/endeavors/endeavor-nav'
+import { PipelinesIndex, PipelinesPage } from './pages/pipelines/pipeline-page'
+import { PipelinesNav } from './pages/pipelines/pipelines-nav'
 import { RuleFormPage } from './pages/rules/rule-form-page'
 import { RulesNav } from './pages/rules/rules-nav'
 import { RulesIndex, RulesPage } from './pages/rules/rules-page'
@@ -37,6 +39,15 @@ const router = createBrowserRouter([
           { path: 'user', element: <RulesPage /> },
           { path: 'user/new', element: <RuleFormPage /> },
           { path: 'user/:name', element: <RuleFormPage /> },
+        ],
+      },
+      {
+        path: '/pipelines',
+        element: <PipelinesNav />,
+        children: [
+          { index: true, element: <PipelinesIndex /> },
+          { path: 'project/:project', element: <PipelinesPage /> },
+          { path: 'project/:project/:id', element: <PipelinesPage /> },
         ],
       },
       { path: '/settings', element: <SettingsNav />, children: [{ index: true, element: <SettingsPage /> }] },

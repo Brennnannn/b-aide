@@ -570,7 +570,8 @@ Decided 2026-12-06; revised 2026-12-07, since a rule now chooses its pipes rathe
 - **A rule is written first, then attached to pipes:** New rule, write it up, then tick it on each pipe's page. The pipe lists it in its `rules:` list; the rule names no pipes.
 - **Deleting a pipe deletes no rules.** Only the pipe's `rules:` list goes, and a rule no other pipe lists is **unattached**: kept, awaiting the right pipe, and shown as such in the Rules tab. The warning on delete names the rules that become unattached.
 - ~~**Taking a pipe off a rule's list is a rule commit**~~ (superseded: pipes list their rules), made the way the legislator's Save makes one (onto `complete`), since rules are the project's and the pipeline is in program state.
-- **Roots in flight** whose snapshot still has the pipe run it without those rules, as any rule change reaches work in flight.
+- ~~**Roots in flight** whose snapshot still has the pipe run it without those rules, as any rule change reaches work in flight.~~ Corrected 2026-12-10 (chunk 10): a pipe's insides are read from `complete`'s tip, so a root sitting at a deleted pipe can't run it at all. **Delete pipe is refused while an unsigned root's snapshot lists the pipe**, naming those roots.
+- **Pipes are their own kind of thing, with their own tab** (decided 2026-12-10, your call): the tabs are Rules, Pipes, Pipelines, in that order. A pipeline only references pipes; taking one off a pipeline's row removes the reference, with no warning. Creating and deleting a pipe, and the warning naming the rules left unattached, are on the Pipes tab.
 - **Renaming or deleting a rule rewrites the lists that name it** (decided 2026-12-10, your call): the legislator's Save rewrites the `rules:` list of every pipe that names the rule, in the same commit (and `attachments.json` for your own rules). A deleted rule leaves no dangling name, and a renamed one stays attached.
 
 ## What a pipe holds
@@ -658,14 +659,17 @@ Decided 2026-12-07, your direction: **you build the pipeline, the plumber builds
 | | You, in the Pipeline tab | The plumber, on a pipe's page, with you |
 |---|---|---|
 | Order of pipes | Drag | Reads it |
-| Add a pipe | Name it, choose agent or mechanical | |
-| Delete a pipe | ✓, with a warning naming the rules left unattached | |
+| Add a pipe to a pipeline | Pick an existing pipe for the row | |
+| Take a pipe off a pipeline | ✓, the reference only | |
+| Create or delete a pipe | On the Pipes tab (revised 2026-12-10): name it, choose agent or mechanical; delete warns naming the rules left unattached | |
 | Applies to, Starts, Approves | Dropdowns on the pipe's row | Reads them |
 | Base prompt, tools, model, effort, turn limit | You can edit the form too | ✓ |
 
 The three settings sit with the order because they're sequencing: when a pipe starts and who approves it decide how the pipeline flows, not how the pipe works.
 
 ### The Pipeline tab
+
+Revised 2026-12-10 (your calls; details in [chunk 10](../pipeline-build.md#10-the-pipeline-tab)): it's the Pipelines tab, after Rules and Pipes. A row references pipes that exist; it doesn't create or delete them. Sign-off drags like any pipe but can't be taken off. **A pipeline joins a project when an endeavor is created:** New endeavor lists your pipelines, the project's first, then those only on your machine, and picking one of the latter copies it into the project (with your library, chunk 12).
 
 **Your pipeline as a row of pipes**, Sign-off fixed in its place, pipes before it and after it. Each pipe shows its three settings as dropdowns. **Save** on the row runs the [checks](#the-legislator-and-the-plumber) (point 4); a failing check refuses Save and names the pipe. Warnings don't refuse: a node's first pipe that starts automatically, rules a deletion leaves unattached.
 

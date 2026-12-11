@@ -2,6 +2,7 @@
 
 import type { RuleDraft, RuleField, RuleKind } from './rule-draft'
 import type { NodeStrip, PipeStart, PipelineSnapshot, RootPill } from './node-state'
+import type { Pipe, Pipeline, Problem } from './pipeline'
 export type { NodeStrip, PipeStart, PipelineSnapshot, RootPill, Segment, SegmentState, WaitingFor, WaitingItem } from './node-state'
 
 export type AuthStatus = {
@@ -219,6 +220,20 @@ export type DialogueTurn = { who: 'you' | 'claude' | 'code'; name: string; text:
  * pipelines): the default is preselected; one with Save-check errors can't be picked (`problem` says why).
  */
 export type PipelineRef = { id: string; name: string; default: boolean; problem?: string }
+
+/**
+ * The Pipelines tab's page for one project (planning/pipeline-build.md, chunk 10): its pipelines
+ * by name, each with `base` (its file's blob on `complete`, sent back with Save so a change made
+ * since refuses it) and its problems; every pipe a row can reference; project-wide problems.
+ */
+export type PipelinesView = {
+  project: string
+  label: string
+  completeBranch: string
+  pipelines: (Pipeline & { base: string | null; problems: Problem[] })[]
+  pipes: { id: string; name: string; kind: Pipe['kind']; problems: string[] }[]
+  problems: Problem[]
+}
 
 /** A new root before its first message: this machine only (planning/language.md, A new root). */
 export type DraftEntry = { id: string; parent: string | null; kind: 'draft'; title: string; pipeline: string }

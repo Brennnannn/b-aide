@@ -16,6 +16,7 @@ import { markDone, nodeAccept, nodeMessage, nodeOverride, nodeSendBack, nodeRetr
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
 import { approvalView } from './pipeline/approval-view'
 import { readCatalog } from './pipeline/catalog'
+import { deletePipeline, makeDefault, pipelinesView, savePipeline, type SaveRequest } from './pipeline/edit'
 import { writeLayout } from './endeavors/store'
 import { emit, streamEvents } from './events'
 import { markInterruptedRuns, updateState } from './state'
@@ -152,6 +153,25 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     case 'GET /api/pipeline':
       // The project's pipelines, pipes and rules from complete's tip, parsed, with every Save check's result
       return send(res, 200, await readCatalog(project(url.searchParams.get('project'))))
+
+    case 'GET /api/pipelines':
+      return send(res, 200, await pipelinesView(project(url.searchParams.get('project'))))
+
+    case 'POST /api/pipelines/save': {
+      const body = await readJson<{ project?: string } & Partial<SaveRequest>>(req)
+      const dir = project(body.project)
+      return send(res, 200, await savePipeline(dir, { id: body.id ?? '', base: body.base ?? null, name: body.name ?? '', pipes: body.pipes ?? [] }))
+    }
+
+    case 'POST /api/pipelines/default': {
+      const body = await readJson<{ project?: string; id?: string; base?: string | null }>(req)
+      return send(res, 200, await makeDefault(project(body.project), body.id ?? '', body.base ?? null))
+    }
+
+    case 'POST /api/pipelines/delete': {
+      const body = await readJson<{ project?: string; id?: string; base?: string | null }>(req)
+      return send(res, 200, await deletePipeline(project(body.project), body.id ?? '', body.base ?? null))
+    }
 
     case 'GET /api/status':
       return send(res, 200, await status())

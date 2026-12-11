@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ListTodo, Settings, SlidersHorizontal } from 'lucide-react'
+import { ListTodo, Settings, SlidersHorizontal, Workflow } from 'lucide-react'
 import { navLink } from '@ui'
 import { OuterNav } from './nav/outer-nav'
 import { NavCenterTargetContext } from './nav/nav-center'
@@ -14,6 +14,8 @@ import { TerminalPanel } from './terminal/terminal-panel'
 const mainNav = [
   navLink({ link: '/endeavors', label: 'Endeavors', icon: <ListTodo /> }),
   navLink({ link: '/rules', label: 'Rules', icon: <SlidersHorizontal /> }),
+  // Pipes (chunk 11) goes between Rules and Pipelines
+  navLink({ link: '/pipelines', label: 'Pipelines', icon: <Workflow /> }),
   navLink({ link: '/settings', label: 'Settings', icon: <Settings /> }),
 ]
 

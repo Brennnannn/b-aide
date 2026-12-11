@@ -1,4 +1,5 @@
-import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView, RuleList, RulePage } from '../../shared/api-types'
+import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView, RuleList, RulePage, PipelinesView } from '../../shared/api-types'
+import type { PipelineStep } from '../../shared/pipeline'
 import type { RuleDraft } from '../../shared/rule-draft'
 import type { Settings } from '../../shared/settings'
 
@@ -57,6 +58,12 @@ export const api = {
   /** Accept (opens the legislator with it) or Dismiss a run's suggestion. */
   suggestion: (project: string, id: string, suggestion: string, action: 'accept' | 'dismiss') =>
     request<{ scope: string; id: string; rule: string | null }>('POST', '/api/endeavor/suggestion', { project, id, suggestion, action }),
+
+  // Pipelines (chunk 10): `base` is the pipeline file's blob as the page loaded it
+  pipelines: (project: string) => request<PipelinesView>('GET', `/api/pipelines?${new URLSearchParams({ project })}`),
+  savePipeline: (project: string, opts: { id: string; base: string | null; name: string; pipes: PipelineStep[] }) => request<{ commit: string }>('POST', '/api/pipelines/save', { project, ...opts }),
+  makeDefaultPipeline: (project: string, id: string, base: string | null) => request<{ commit: string }>('POST', '/api/pipelines/default', { project, id, base }),
+  deletePipeline: (project: string, id: string, base: string | null) => request<{ commit: string }>('POST', '/api/pipelines/delete', { project, id, base }),
 
   // Rules (chunk 9): `scope` is a project's folder, or `user`
   rules: (scope: string) => request<RuleList>('GET', `/api/rules?${new URLSearchParams({ scope })}`),

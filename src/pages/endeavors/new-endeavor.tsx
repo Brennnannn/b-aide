@@ -1,6 +1,6 @@
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useHeaderBumpCtx } from '@ui'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { DraftEntry, PipelineRef, ProjectRef } from '../../../shared/api-types'
 import { Endeavor } from '../../components/endeavor/endeavor'
 import { ExplorerNav } from '../../components/nav/explorer-nav'
@@ -27,6 +27,13 @@ export function NewEndeavorPage({ project, draft, pipelines }: { project: Projec
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const title = draft.title.trim()
+
+  // A draft naming a pipeline that's since been deleted (or never set) falls back to the default
+  const fallback = pipelines.find((p) => p.default && !p.problem)?.id
+  const known = pipelines.some((p) => p.id === draft.pipeline)
+  useEffect(() => {
+    if (!known && fallback && draft.pipeline !== fallback) sidebar.editDraft(draft.id, { pipeline: fallback })
+  }, [known, fallback, draft.id, draft.pipeline, sidebar])
 
   const blocked = creating ? 'Creating it…' : !title ? 'Give it a title first' : !pipelines.length ? 'This project has no pipeline yet' : !draft.pipeline ? 'Pick a pipeline first' : pipelines.find((p) => p.id === draft.pipeline)?.problem ? 'That pipeline has errors: pick another' : undefined
 
@@ -93,7 +100,13 @@ export function NewEndeavorPage({ project, draft, pipelines }: { project: Projec
                 </label>
               </div>
               {!pipelines.length && (
-                <p className="text-sm text-text-muted">This project has no pipeline yet, so it can’t start an endeavor. Pipelines are made in the Pipeline tab, which isn’t built yet.</p>
+                <p className="text-sm text-text-muted">
+                  This project has no pipeline yet, so it can’t start an endeavor. Picking one from your library here comes later; see the project’s{' '}
+                  <Link to={`/pipelines/project/${encodeURIComponent(project.name)}`} className="underline">
+                    Pipelines
+                  </Link>
+                  .
+                </p>
               )}
               {error && <p className="text-sm text-error">{error}</p>}
             </div>

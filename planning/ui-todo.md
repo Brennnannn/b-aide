@@ -112,6 +112,16 @@ Top to bottom:
 
 Everything starts collapsed except the summary, the publishes-as line and the checks (decided 2026-11-27). The status pill says **Sign off** (a root-only stage in publish's colour) while it's ready or preparing; a running fix task shows Building. Diff lines keep their tint when scrolled sideways.
 
+## The Pipelines tab
+
+Built 2026-12-10 (chunk 10 of [pipeline-build.md](pipeline-build.md)), **needs your review.** Where it lives, what the row can do and the What happens if cases were your calls; the look and the wording are a first cut.
+
+- **To try it:** **Pipelines** in the top nav (after Rules; Pipes goes between them in chunk 11) › a project. It opens the default pipeline; the pills beside the project's name switch between its pipelines (the star is the default). Drag a pipe to reorder it, change a dropdown, **Add a pipe** from the ones the project has, **×** to take one off, rename it, then **Save**. Errors show live under the row and turn the pipe's card red; Save stays off until they're fixed. **Make default** and **Delete pipeline** (a `<dialog>`) each commit at once. Then start a root with **+ Endeavor**: it runs the new order, and roots already going keep theirs.
+- **The row** (`src/pages/pipelines/pipeline-page.tsx`): one card per pipe with its number, name, **×** and the three dropdowns; Sign-off's card is shaded, says what it does, and has neither. A pipe whose `pipe.md` has errors says "Can't run yet: …" without refusing Save. A dashed last card holds **Add a pipe**, and is a drop target for the end.
+- **Save** commits `Pipeline: change|rename <id>` with one line per change. A refusal shows beside Save: the checks, an uncommitted copy of the file in your project folder, or "changed on main since you opened it", with **Reload**. Leaving with unsaved edits asks first.
+- **What happens if:** a `<select>` of cases (every pipe approving; each pipe's concern at each earlier one, on node A; you sending Sign-off back to each pipe; each pipe failing) and a table: Step, Pipe, What happens, On, Stops counting (yellow), Waits on you (red). It walks the row as you've edited it, before Save.
+- **Open:** whether the row should wrap onto lines (it does now) or scroll sideways; the table is long, since a node pipe on five nodes takes three rows; no empty state beyond a sentence until your library (chunk 12) lets a pipeline join a project.
+
 ## The Rules tab and the legislator, on real data
 
 Built 2026-12-10 (chunk 9 of [pipeline-build.md](pipeline-build.md)), **needs your review.** It replaces item 3's sample page and item 7's suggestions.
