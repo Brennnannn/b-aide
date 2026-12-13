@@ -212,6 +212,8 @@ export type PipeChangeRecord = {
   /** The draft's folder: the pipe's ID, or a new pipe's ID as its name makes it (`''` before it has one). */
   folder: string
   worktree: string
+  /** The pipes folder in the worktree: `pipes` in your library; `b-aide/pipes` (the default) in a project. */
+  pipesDir?: string
   /** The `complete` commit the draft was taken in from; Save refuses if the pipe changed on `complete` since. */
   base: string | null
   /** Your rules ticked on the page, written to attachments.json at Save. */

@@ -8,7 +8,7 @@ import { git, gitMaybe, lines, revParse, showFile } from '../git'
 import { completeBranch, listRoots, readRootFiles } from '../endeavors/store'
 import { parseTree } from '../endeavors/format'
 import { rootPipeline } from '../endeavors/states'
-import { PIPES_DIR, readCatalog } from '../pipeline/catalog'
+import { pipesDir, readCatalog } from '../pipeline/catalog'
 import { readState, updateState, type PipeChangeRecord } from '../state'
 import { worktreePath } from '../worktree'
 
@@ -20,18 +20,18 @@ import { worktreePath } from '../worktree'
  * `~/.b-aide/attachments.json`). The same shape as the legislator's store (server/rules/store.ts).
  */
 
-export const pipeFile = (id: string) => `${PIPES_DIR}/${id}/pipe.md`
-export const iconFile = (id: string) => `${PIPES_DIR}/${id}/icon.svg`
+export const pipeFile = (dir: string, id: string) => `${pipesDir(dir)}/${id}/pipe.md`
+export const iconFile = (dir: string, id: string) => `${pipesDir(dir)}/${id}/icon.svg`
 
 /** A pipe as it is in effect on `complete`: its draft, and whether it has a file (Sign-off runs without one). */
 export async function pipeInEffect(dir: string, id: string): Promise<{ draft: PipeDraft; hasFile: boolean; problems: { level: 'error' | 'warning'; message: string }[] } | null> {
   const tip = await revParse(dir, await completeBranch(dir))
   const catalog = await readCatalog(dir)
   const mine = catalog.attachments[id] ?? []
-  const text = tip ? await showFile(dir, tip, pipeFile(id)) : null
+  const text = tip ? await showFile(dir, tip, pipeFile(dir, id)) : null
   if (text === null) return id === SIGN_OFF ? { draft: pipeDraftOf(signOffDefault(), null, mine), hasFile: false, problems: [] } : null
   const parsed = parsePipe(id, text)
-  const icon = tip ? await showFile(dir, tip, iconFile(id)) : null
+  const icon = tip ? await showFile(dir, tip, iconFile(dir, id)) : null
   const problems = catalog.problems.filter((p) => p.place.kind === 'pipe' && p.place.id === id).map((p) => ({ level: p.level, message: p.message }))
   if (!parsed.value) return { draft: { ...emptyPipeDraft(), name: id, mine }, hasFile: true, problems }
   return { draft: pipeDraftOf(parsed.value, icon === null ? null : cleanIcon(icon) || null, mine), hasFile: true, problems }
@@ -48,7 +48,7 @@ export async function pipeLooks(dir: string): Promise<PipeLooks> {
   const catalog = await readCatalog(dir)
   const looks: PipeLooks = {}
   for (const pipe of catalog.pipes) {
-    const icon = await showFile(dir, tip, iconFile(pipe.id))
+    const icon = await showFile(dir, tip, iconFile(dir, pipe.id))
     looks[pipe.id] = { color: pipe.color, icon: icon === null ? null : cleanIcon(icon) || null }
   }
   looksCache = { key, looks }
@@ -117,12 +117,14 @@ export async function rulesLeftUnattached(dir: string, id: string): Promise<stri
 /** The last commit on `complete` that changed the pipe's folder: the version a run is built from. */
 export async function pipeVersion(dir: string, id: string): Promise<string | undefined> {
   const branch = await completeBranch(dir)
-  return (await gitMaybe(dir, ['log', '-1', '--format=%h', branch, '--', `${PIPES_DIR}/${id}/`]))?.trim() || undefined
+  return (await gitMaybe(dir, ['log', '-1', '--format=%h', branch, '--', `${pipesDir(dir)}/${id}/`]))?.trim() || undefined
 }
 
 // ---- The draft ----
 
-const folderOf = (record: PipeChangeRecord) => path.join(record.worktree, PIPES_DIR, record.folder)
+/** The draft's pipes folder in its worktree: `b-aide/pipes` in a project, `pipes` in your library. */
+const pipesIn = (record: PipeChangeRecord) => record.pipesDir ?? 'b-aide/pipes'
+const folderOf = (record: PipeChangeRecord) => path.join(record.worktree, pipesIn(record), record.folder)
 
 /** The draft as its files are now (or as you left it, before a new pipe has a name). */
 /**
@@ -157,7 +159,7 @@ export function writeDraft(record: PipeChangeRecord, draft: PipeDraft, folder: s
     return ''
   }
   if (record.folder && record.folder !== folder) rmSync(folderOf(record), { recursive: true, force: true })
-  const target = path.join(record.worktree, PIPES_DIR, folder)
+  const target = path.join(record.worktree, pipesIn(record), folder)
   mkdirSync(target, { recursive: true })
   // Sign-off's settings, untouched, need no file: it runs on B-aide's defaults
   writeFileSync(path.join(target, 'pipe.md'), pipeText(draft))
@@ -173,8 +175,8 @@ export function draftFiles(record: PipeChangeRecord): { path: string; content: s
   const folder = folderOf(record)
   const read = (name: string) => (existsSync(path.join(folder, name)) ? readText(path.join(folder, name)) : null)
   return [
-    { path: pipeFile(record.folder), content: read('pipe.md') },
-    { path: iconFile(record.folder), content: read('icon.svg') },
+    { path: `${pipesIn(record)}/${record.folder}/pipe.md`, content: read('pipe.md') },
+    { path: `${pipesIn(record)}/${record.folder}/icon.svg`, content: read('icon.svg') },
   ]
 }
 
@@ -197,7 +199,7 @@ export async function closeWorkspace(dir: string, worktree: string) {
   await gitMaybe(dir, ['worktree', 'prune'])
 }
 
-const treeAt = (dir: string, rev: string, id: string) => gitMaybe(dir, ['rev-parse', '--verify', '--quiet', `${rev}:${PIPES_DIR}/${id}`])
+const treeAt = (dir: string, rev: string, id: string) => gitMaybe(dir, ['rev-parse', '--verify', '--quiet', `${rev}:${pipesDir(dir)}/${id}`])
 
 /**
  * Takes `complete` in (before every turn and at Save): the worktree moves to `complete`'s tip
@@ -228,7 +230,7 @@ export async function takeComplete(dir: string, record: PipeChangeRecord): Promi
   })
   record.base = tip
   if (!moved.length) return null
-  const log = await gitMaybe(dir, ['log', '--format=%h %s', `${base}..${tip}`, '--', ...moved.map((n) => `${PIPES_DIR}/${n}`)])
+  const log = await gitMaybe(dir, ['log', '--format=%h %s', `${base}..${tip}`, '--', ...moved.map((n) => `${pipesDir(dir)}/${n}`)])
   return `${moved.map((n) => `\`${n}\``).join(' and ')} changed on complete since this change began:\n\n${log ?? ''}\n\nYour draft is kept as it was. Compare it with the version in effect now, and redo your change on that version before the user saves.`
 }
 
@@ -236,5 +238,5 @@ export async function takeComplete(dir: string, record: PipeChangeRecord): Promi
 export async function pipeIdsOnComplete(dir: string): Promise<string[]> {
   const tip = await revParse(dir, await completeBranch(dir))
   if (!tip) return []
-  return lines(await gitMaybe(dir, ['ls-tree', '--name-only', tip, `${PIPES_DIR}/`])).map((p) => path.posix.basename(p))
+  return lines(await gitMaybe(dir, ['ls-tree', '--name-only', tip, `${pipesDir(dir)}/`])).map((p) => path.posix.basename(p))
 }

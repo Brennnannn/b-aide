@@ -140,6 +140,23 @@ Built 2026-12-10 (chunk 11 of [pipeline-build.md](pipeline-build.md)), **needs y
 - Saves and Delete take several seconds on this machine (git on Windows); the button says Saving… meanwhile.
 - A pipe added from the Pipelines tab goes after Sign-off (chunk 10's picker); drag it into place.
 
+## Your library
+
+Built 2026-12-13 (chunk 12 of [pipeline-build.md](pipeline-build.md)), **needs your review**. To try it: run B-aide, open a pipe on **Pipes** and press **Save to my library**; then **Pipes > Yours**, pick another project and **Add to project**.
+
+- **The bar** at the top of a project's pipe or pipeline (`src/components/library/library-bar.tsx`): "Not in your library" or "Copied from your library's X at <version>", in orange when your library is newer or it changed here; **Update from library** and **Save to my library**. On a library page it's a project picker and **Add to project**.
+- **The copy dialog** (`copy-dialog.tsx`): the diff(s) on top, two-sided when both could have changed ("<project> since v" / "Your library since v"), unchanged runs folded; then one row per pipeline, pipe and rule with what happens to it; a clash has radios (Use the project's / Replace it / Copy in as <id>), Replace names what else uses it, and Copy waits until every different clash is chosen.
+- **Yours** on Pipes and Pipelines: your library's pipes and pipelines, made and edited there like a project's (plumber included); a library pipe's rules are a list of your rules, linking to Rules > User.
+- **New pipeline** in the Pipelines sidebar: a name, then a row with only Sign-off.
+- **New endeavor:** the picker has "Your library (copied in when you send)"; sending copies it in, asking only when something clashes.
+- **Settings > Your library:** where it is, the remote with Set/Remove, Sync with "n to push, n to take in", and the last result.
+
+**Open:**
+- The dialog is long for a whole pipeline (a row per pipe and rule); collapse the "the same" rows?
+- The diff blocks scroll sideways for long lines rather than wrapping.
+- Saves and copies take several seconds on Windows (two commits for Save to my library).
+- The rule page's back link reads "Your rules rules" (from chunk 9).
+
 ## The Rules tab and the legislator, on real data
 
 Built 2026-12-10 (chunk 9 of [pipeline-build.md](pipeline-build.md)), **needs your review.** It replaces item 3's sample page and item 7's suggestions.

@@ -1,4 +1,4 @@
-import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView, RuleList, RulePage, PipelinesView, PipeDeletion, PipeList, PipePage, UsageView } from '../../shared/api-types'
+import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView, RuleList, RulePage, PipelinesView, PipeDeletion, PipeList, PipePage, UsageView, LibraryStatus, CopyChoices, CopyDirection, CopyPlan, CopyResult } from '../../shared/api-types'
 import type { PipeDraft } from '../../shared/pipe-draft'
 import type { PipelineStep } from '../../shared/pipeline'
 import type { RuleDraft } from '../../shared/rule-draft'
@@ -65,6 +65,14 @@ export const api = {
   savePipeline: (project: string, opts: { id: string; base: string | null; name: string; pipes: PipelineStep[] }) => request<{ commit: string }>('POST', '/api/pipelines/save', { project, ...opts }),
   makeDefaultPipeline: (project: string, id: string, base: string | null) => request<{ commit: string }>('POST', '/api/pipelines/default', { project, id, base }),
   deletePipeline: (project: string, id: string, base: string | null) => request<{ commit: string }>('POST', '/api/pipelines/delete', { project, id, base }),
+  createPipeline: (project: string, name: string) => request<{ commit: string; id: string }>('POST', '/api/pipelines/create', { project, name }),
+
+  // Your library (chunk 12): `project` is always the project's folder, whichever way the copy goes
+  library: () => request<LibraryStatus>('GET', '/api/library'),
+  setLibraryRemote: (remote: string) => request<LibraryStatus>('POST', '/api/library/remote', { remote }),
+  syncLibrary: () => request<LibraryStatus>('POST', '/api/library/sync'),
+  copyPlan: (direction: CopyDirection, project: string, kind: 'pipeline' | 'pipe', id: string) => request<CopyPlan>('POST', '/api/library/plan', { direction, project, kind, id }),
+  copy: (direction: CopyDirection, project: string, kind: 'pipeline' | 'pipe', id: string, choices: CopyChoices) => request<CopyResult>('POST', '/api/library/copy', { direction, project, kind, id, choices }),
 
   /** Settings > Agents' figures, from usage.jsonl (chunk 11). */
   usage: () => request<UsageView>('GET', '/api/usage'),

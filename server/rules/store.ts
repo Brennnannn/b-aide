@@ -6,7 +6,8 @@ import { draftOf, emptyDraft, parseDraft, skillText, type RuleDraft, type RuleFi
 import { configDir, isDirectory, readSettings } from '../config'
 import { git, gitMaybe, lines, revParse, showFile } from '../git'
 import { completeBranch } from '../endeavors/store'
-import { attachmentsFile, readCatalog, personalRulesDir, RULES_DIR } from '../pipeline/catalog'
+import { attachmentKey, readAttachmentsFile, readCatalog, personalRulesDir, RULES_DIR } from '../pipeline/catalog'
+import { libraryDir } from '../library/repo'
 import { readState, updateState, type RuleChangeRecord } from '../state'
 import { worktreePath } from '../worktree'
 import { projectKey } from '../config'
@@ -91,14 +92,7 @@ function userRules(): Rule[] {
 }
 
 /** `~/.b-aide/attachments.json` whole: your rules on each project's pipes, by project key. */
-export function readAllAttachments(): Record<string, Record<string, string[]>> {
-  try {
-    const all = JSON.parse(readFileSync(attachmentsFile(), 'utf8')) as unknown
-    return all && typeof all === 'object' && !Array.isArray(all) ? (all as Record<string, Record<string, string[]>>) : {}
-  } catch {
-    return {}
-  }
-}
+export const readAllAttachments = readAttachmentsFile
 
 /**
  * The Rules tab's list: every rule with the pipes it's on (pipeline.md, Where rules live:
@@ -109,17 +103,22 @@ export async function listRules(scope: string): Promise<{ rules: RuleSummary[]; 
   const changeOf = (name: string) => changes.find((c) => c.rule === name)?.id ?? null
   if (isUser(scope)) {
     const attachments = readAllAttachments()
-    const projects = knownProjectDirs()
+    const projects = await Promise.all(knownProjectDirs().map(async (dir) => ({ dir, key: await attachmentKey(dir).catch(() => projectKey(dir)) })))
+    // Your library's pipes list your rules as a project's pipes list its own (chunk 12)
+    const library = await readCatalog(libraryDir).catch(() => null)
     return {
       rules: userRules().map((rule) => ({
         name: rule.name,
         description: rule.description,
         kind: rule.kind,
-        pipes: projects.flatMap((dir) =>
-          Object.entries(attachments[projectKey(dir)] ?? {})
-            .filter(([, names]) => names.includes(rule.name))
-            .map(([pipe]) => ({ project: path.basename(dir), pipe, pipeName: pipe })),
-        ),
+        pipes: [
+          ...(library?.pipes ?? []).filter((p) => p.rules.includes(rule.name)).map((p) => ({ project: 'your library', pipe: p.id, pipeName: p.name })),
+          ...projects.flatMap(({ dir, key }) =>
+            Object.entries(attachments[key] ?? {})
+              .filter(([, names]) => names.includes(rule.name))
+              .map(([pipe]) => ({ project: path.basename(dir), pipe, pipeName: pipe })),
+          ),
+        ],
         change: changeOf(rule.name),
         problems: [],
       })),

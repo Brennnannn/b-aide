@@ -147,7 +147,7 @@ function ProjectEndeavorPage({ project, endeavorId }: { project: ProjectRef; end
   const headerBump = useHeaderBumpCtx(true)
   const { data, error } = useProjectEndeavors(project.dir)
   const draft = data?.drafts.find((entry) => entry.id === endeavorId)
-  if (draft) return <NewEndeavorPage key={draft.id} project={project} draft={draft} pipelines={data!.pipelines} />
+  if (draft) return <NewEndeavorPage key={draft.id} project={project} draft={draft} pipelines={data!.pipelines} libraryPipelines={data!.libraryPipelines ?? []} />
   if (!endeavorId || (data && endeavorId.startsWith('new-')))
     return (
       <div className={`p-4 text-text-muted ${headerBump}`}>

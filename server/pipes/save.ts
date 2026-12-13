@@ -1,13 +1,14 @@
-import { readSettings, writeJsonAtomic, projectKey } from '../config'
+import path from 'node:path'
+import { readSettings, writeJsonAtomic } from '../config'
 import { changeLines, pipeText, type PipeDraft } from '../../shared/pipe-draft'
 import { SIGN_OFF } from '../../shared/pipeline'
 import { AdvanceError, advance, checkedOutBranches, commitMessage, commitTree, gitMaybe, lines, revParse, type FileChange } from '../git'
 import { completeBranch } from '../endeavors/store'
 import { emit } from '../events'
 import { agentName, isRunning } from '../agents/sessions'
-import { attachmentsFile } from '../pipeline/catalog'
+import { attachmentKey, attachmentsFile, pipesDir, readAttachmentsFile } from '../pipeline/catalog'
+import { commitLibraryChanges, isLibrary, libraryChanged, withLibraryLock } from '../library/repo'
 import { onPipeChangeCancelled, onPipeSaved } from '../pipeline/runner'
-import { readAllAttachments } from '../rules/store'
 import { updateState, type PipeChangeRecord } from '../state'
 import { applyForm, changeRecord, checkDraft, closeChange, noteToPlumber, plumberKey, problemsText } from './plumber'
 import { deletionBlockers, draftFiles, iconFile, pipeFile, pipeInEffect, readDraft, rulesLeftUnattached, takeComplete } from './store'
@@ -39,9 +40,11 @@ async function commitOnComplete(dir: string, build: (tip: string) => Promise<{ c
     const commit = await commitTree(dir, tip, changes, message)
     if (!commit) throw refuse('Nothing to save: the pipe is as it is on complete.')
     try {
-      await advance(dir, branch, tip, commit)
+      // Your library's advance merges into ~/.b-aide's own index, so it waits its turn there
+      await (isLibrary(dir) ? withLibraryLock(() => advance(dir, branch, tip, commit)) : advance(dir, branch, tip, commit))
       emit({ type: 'project', project: dir })
       emit({ type: 'pipes', project: dir })
+      if (isLibrary(dir)) libraryChanged()
       return commit
     } catch (error) {
       if (error instanceof AdvanceError && error.reason === 'moved' && attempt === 0) continue
@@ -60,10 +63,11 @@ async function commitOnComplete(dir: string, build: (tip: string) => Promise<{ c
 
 const lastReply = (r: PipeChangeRecord) => [...r.turns].reverse().find((t) => t.kind === 'plumber')?.text
 
-/** Your rules on a pipe, into `~/.b-aide/attachments.json` (never the repo). */
-function writeMine(dir: string, id: string, mine: string[] | null) {
-  const all = readAllAttachments()
-  const key = projectKey(dir)
+/** Your rules on a pipe, into `~/.b-aide/attachments.json` (never the repo), committed to your library. */
+async function writeMine(dir: string, id: string, mine: string[] | null) {
+  if (isLibrary(dir)) return false
+  const all = readAttachmentsFile()
+  const key = await attachmentKey(dir)
   const project = { ...(all[key] ?? {}) }
   const was = project[id] ?? []
   if (mine && mine.length) project[id] = mine
@@ -71,6 +75,7 @@ function writeMine(dir: string, id: string, mine: string[] | null) {
   if (JSON.stringify(was) === JSON.stringify(project[id] ?? [])) return false
   all[key] = project
   writeJsonAtomic(attachmentsFile(), all)
+  await commitLibraryChanges(`Attachments: ${id} on ${path.basename(dir)}`, mine?.length ? `Your rules on it: ${mine.join(', ')}.` : 'None of your rules on it now.')
   return true
 }
 
@@ -113,11 +118,11 @@ export async function savePipeChange(dir: string, id: string, form?: PipeDraft):
     const plumbed = r.turns.some((t) => t.kind === 'plumber')
     const body = [changeLines(before, draft).join('\n'), lastReply(r)].filter(Boolean).join('\n\n')
     commit = await commitOnComplete(dir, async (tip) => {
-      if (!r.pipe && (await gitMaybe(dir, ['rev-parse', '--verify', '--quiet', `${tip}:${pipeFile(pipe)}`]))) throw refuse(`There's a pipe \`${pipe}\` on complete already. Choose another name.`)
+      if (!r.pipe && (await gitMaybe(dir, ['rev-parse', '--verify', '--quiet', `${tip}:${pipeFile(dir, pipe)}`]))) throw refuse(`There's a pipe \`${pipe}\` on complete already. Choose another name.`)
       return { changes: files, message: commitMessage(subject, { body, trailers, ...(plumbed ? { agent: agentName(readSettings().agents.plumber.model) } : {}) }) }
     })
   }
-  const mineChanged = writeMine(dir, pipe, draft.mine)
+  const mineChanged = await writeMine(dir, pipe, draft.mine)
   if (!commit && !mineChanged) throw refuse('Nothing to save: the pipe is as it is on complete.')
 
   const started = r.started
@@ -166,11 +171,11 @@ export async function deletePipe(dir: string, pipe: string): Promise<{ commit: s
   if (!inEffect) throw refuse(`There’s no pipe \`${pipe}\`.`)
   const unattached = await rulesLeftUnattached(dir, pipe)
   const commit = await commitOnComplete(dir, async (tip) => {
-    const paths = lines(await gitMaybe(dir, ['ls-tree', '-r', '--name-only', tip, '--', `b-aide/pipes/${pipe}/`]))
-    const changes = (paths.length ? paths : [pipeFile(pipe), iconFile(pipe)]).map((p) => ({ path: p, content: null }))
+    const paths = lines(await gitMaybe(dir, ['ls-tree', '-r', '--name-only', tip, '--', `${pipesDir(dir)}/${pipe}/`]))
+    const changes = (paths.length ? paths : [pipeFile(dir, pipe), iconFile(dir, pipe)]).map((p) => ({ path: p, content: null }))
     const body = unattached.length ? `Rules it listed that no other pipe lists, now unattached: ${unattached.join(', ')}.` : ''
     return { changes, message: commitMessage(`Pipe: delete ${pipe}`, { body, trailers: [`B-aide-Pipe-Edit: ${pipe}`] }) }
   })
-  writeMine(dir, pipe, null)
+  await writeMine(dir, pipe, null)
   return { commit, unattached }
 }

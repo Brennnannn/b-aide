@@ -13,6 +13,7 @@ import { endeavorPath } from '../../lib/endeavor-path'
 import { useSettings } from '../../lib/settings-context'
 import { useStatus } from '../../lib/status-context'
 import { LegislatorChat, type ChatAgent } from '../rules/legislator-chat'
+import { LibraryBar } from '../../components/library/library-bar'
 import { LookFields } from './icon-picker'
 import { usePipesWhere, type PipesWhere } from './pipes-nav'
 
@@ -50,6 +51,8 @@ function usePipePage(project: string, id: string | null, change: string | null) 
   useEffect(load, [load])
   useAppEvents((event) => {
     if ((event.type === 'pipes' || event.type === 'project') && event.project === project) load()
+    // A copy into or out of your library changes the link line
+    if (event.type === 'library') load()
   })
   return { page, error }
 }
@@ -149,6 +152,7 @@ function PipeEditor({ where, id, page, seed }: { where: PipesWhere; id: string |
   const formPane = (
     <fieldset disabled={working} className="flex flex-col gap-6 min-w-0 border-0 p-0 m-0 disabled:opacity-80">
       <Where page={page} id={id} isNew={isNew} />
+      {id && !isNew && (page.hasFile || !signOff) && <LibraryBar kind="pipe" id={id} project={where.library ? (status?.projects[0]?.dir ?? '') : where.project} library={where.library} link={page.link} disabled={dirty || Boolean(change)} />}
       {!signOff && (
         <Marked on={changed.has('name')}>
           <label className="flex flex-col gap-1">
@@ -203,11 +207,17 @@ function PipeEditor({ where, id, page, seed }: { where: PipesWhere; id: string |
       )}
       {form.kind !== 'mechanical' && <ModelFields form={form} set={set} changed={changed} />}
       <Marked on={changed.has('rules')}>
-        <RuleTicks title="Project rules" hint="Listed in the pipe’s rules:, committed with Save. Everyone on the project runs them." rules={page.projectRules} ticked={form.rules} onChange={(rules) => set('rules', rules)} link={(name) => `/rules/project/${encodeURIComponent(where.label)}/${encodeURIComponent(name)}`} empty="The project has no rules yet." />
+        {where.library ? (
+          <RuleTicks title="Rules" hint="Your rules it lists, committed in your library with Save. Copying the pipe into a project copies them in too." rules={page.projectRules} ticked={form.rules} onChange={(rules) => set('rules', rules)} link={(name) => `/rules/user/${encodeURIComponent(name)}`} empty="You have no rules of your own yet: make them on the Rules tab, under User." />
+        ) : (
+          <RuleTicks title="Project rules" hint="Listed in the pipe’s rules:, committed with Save. Everyone on the project runs them." rules={page.projectRules} ticked={form.rules} onChange={(rules) => set('rules', rules)} link={(name) => `/rules/project/${encodeURIComponent(where.label)}/${encodeURIComponent(name)}`} empty="The project has no rules yet." />
+        )}
       </Marked>
-      <Marked on={changed.has('mine')}>
-        <RuleTicks title="Yours" hint="Your own rules, kept on this machine (attachments.json), written at Save. They run only on your runs." rules={page.yourRules} ticked={form.mine} onChange={(mine) => set('mine', mine)} link={(name) => `/rules/user/${encodeURIComponent(name)}`} empty="You have no rules of your own yet." />
-      </Marked>
+      {!where.library && (
+        <Marked on={changed.has('mine')}>
+          <RuleTicks title="Yours" hint="Your own rules, kept in your library (attachments.json), written at Save. They run only on your runs." rules={page.yourRules} ticked={form.mine} onChange={(mine) => set('mine', mine)} link={(name) => `/rules/user/${encodeURIComponent(name)}`} empty="You have no rules of your own yet." />
+        </Marked>
+      )}
     </fieldset>
   )
 
@@ -285,7 +295,7 @@ function PipeEditor({ where, id, page, seed }: { where: PipesWhere; id: string |
                 {blocked.pipelines.length > 0 && (
                   <li>
                     {blocked.pipelines.join(', ')} {blocked.pipelines.length === 1 ? 'lists' : 'list'} it. Take it off the row on the{' '}
-                    <Link className="underline" to={`/pipelines/project/${encodeURIComponent(where.label)}`}>
+                    <Link className="underline" to={where.library ? '/pipelines/user' : `/pipelines/project/${encodeURIComponent(where.label)}`}>
                       Pipelines tab
                     </Link>{' '}
                     first.

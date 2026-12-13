@@ -1,6 +1,8 @@
 import { GripVertical, Star, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useBlocker, useMatch, useNavigate } from 'react-router-dom'
+import { LibraryBar } from '../../components/library/library-bar'
+import { usePipelinesWhere, type PipelinesWhere } from './pipelines-nav'
 import { Button, Frame, useHeaderBumpCtx } from '@ui'
 import type { PipelinesView } from '../../../shared/api-types'
 import { APPLIES_TO, checkPipeline, checkProject, SIGN_OFF, signOffDefault, type AppliesTo, type Approves, type Pipe, type Pipeline, type PipelineStep, type Problem, type Starts } from '../../../shared/pipeline'
@@ -29,19 +31,19 @@ export function PipelinesIndex() {
   return first ? <Navigate to={pipelinesBase(first.name)} replace /> : <p className="p-6 text-text-muted">No project yet.</p>
 }
 
-/** `/pipelines/project/:project[/:id]`: without an ID, the default pipeline's page. */
+/** `/pipelines/project/:project[/:id]` or `/pipelines/user[/:id]` (your library): without an ID, the default pipeline's page. */
 export function PipelinesPage() {
-  const { status } = useStatus()
-  const match = useMatch('/pipelines/project/:project/*')
-  const name = match?.params.project
-  const id = match?.params['*'] || null
-  if (!status) return null
-  const project = status.projects.find((p) => p.name === name)
-  if (!project) return <Navigate to="/pipelines" replace />
-  return <ProjectPipelines key={project.dir} dir={project.dir} name={project.name} id={id} />
+  const where = usePipelinesWhere()
+  const project = useMatch('/pipelines/project/:project/*')
+  const user = useMatch('/pipelines/user/*')
+  const id = (project ?? user)?.params['*'] || null
+  if (where === undefined) return null
+  if (where === null) return <Navigate to="/pipelines" replace />
+  return <ProjectPipelines key={where.dir} where={where} id={id} />
 }
 
-function usePipelines(dir: string) {
+function usePipelines(where: PipelinesWhere) {
+  const dir = where.dir
   const [view, setView] = useState<PipelinesView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(() => {
@@ -56,14 +58,17 @@ function usePipelines(dir: string) {
   useEffect(load, [load])
   useAppEvents((event) => {
     if (event.type === 'project' && event.project === dir) load()
+    // A copy into or out of your library changes the link line
+    if (event.type === 'library') load()
   })
   return { view, error, load }
 }
 
-function ProjectPipelines({ dir, name, id }: { dir: string; name: string; id: string | null }) {
+function ProjectPipelines({ where, id }: { where: PipelinesWhere; id: string | null }) {
   const headerBump = useHeaderBumpCtx(true)
-  const { view, error, load } = usePipelines(dir)
-  const base = pipelinesBase(name)
+  const { view, error, load } = usePipelines(where)
+  const dir = where.dir
+  const base = where.base
   // What the last Save, Make default or Delete did: kept here, since the editor starts again on the new version
   const [notice, setNotice] = useState<string | null>(null)
   if (error) return <p className="p-6 text-error">{error}</p>
@@ -96,11 +101,11 @@ function ProjectPipelines({ dir, name, id }: { dir: string; name: string; id: st
         </p>
       ))}
       {pipeline ? (
-        <PipelineEditor key={`${pipeline.id} ${pipeline.base}`} dir={dir} view={view} pipeline={pipeline} base={base} reload={load} onNotice={setNotice} />
+        <PipelineEditor key={`${pipeline.id} ${pipeline.base}`} dir={dir} where={where} view={view} pipeline={pipeline} base={base} reload={load} onNotice={setNotice} />
+      ) : where.library ? (
+        <p className="text-text-muted">Your library has no pipeline yet. Make one with New pipeline, or open one of a project’s and press Save to my library.</p>
       ) : (
-        <p className="text-text-muted">
-          {view.label} has no pipeline yet, so it can’t start an endeavor. A pipeline joins a project when an endeavor picks it from your library (not built yet); until then, commit one to b-aide/pipelines/ on {view.completeBranch}.
-        </p>
+        <p className="text-text-muted">{view.label} has no pipeline yet, so it can’t start an endeavor. Make one with New pipeline, or pick one of your library’s when you start a new endeavor.</p>
       )}
     </Frame>
   )
@@ -110,7 +115,7 @@ type Saved = PipelinesView['pipelines'][number]
 
 const sameSteps = (a: PipelineStep[], b: PipelineStep[]) => JSON.stringify(a) === JSON.stringify(b)
 
-function PipelineEditor({ dir, view, pipeline, base, reload, onNotice }: { dir: string; view: PipelinesView; pipeline: Saved; base: string; reload: () => void; onNotice: (text: string | null) => void }) {
+function PipelineEditor({ dir, where, view, pipeline, base, reload, onNotice }: { dir: string; where: PipelinesWhere; view: PipelinesView; pipeline: Saved; base: string; reload: () => void; onNotice: (text: string | null) => void }) {
   const navigate = useNavigate()
   const [name, setName] = useState(pipeline.name)
   const [steps, setSteps] = useState<PipelineStep[]>(pipeline.pipes)
@@ -123,7 +128,7 @@ function PipelineEditor({ dir, view, pipeline, base, reload, onNotice }: { dir: 
 
   // Chunk 1's checks, live on the draft; the server runs them again at Save
   const problems = useMemo(() => {
-    const draft: Pipeline = { id: pipeline.id, name, default: pipeline.default, pipes: steps }
+    const draft: Pipeline = { id: pipeline.id, name, default: pipeline.default, pipes: steps, copiedFrom: pipeline.copiedFrom ?? null }
     // The checks only ask whether a pipe exists
     const pipes = new Map(view.pipes.map((p) => [p.id, (p.id === SIGN_OFF ? signOffDefault() : { id: p.id }) as Pipe]))
     return [...checkPipeline(draft, pipes), ...checkProject(view.pipelines.map((p) => (p.id === draft.id ? draft : p)))]
@@ -220,6 +225,8 @@ function PipelineEditor({ dir, view, pipeline, base, reload, onNotice }: { dir: 
         </Button>
       </div>
 
+      <LibraryBar kind="pipeline" id={pipeline.id} project={dir} library={where.library} link={pipeline.link} disabled={dirty || Boolean(busy)} />
+
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-text-muted">Pipes, in order</h2>
         <ol className="flex flex-row flex-wrap items-stretch gap-2" onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(null)}>
@@ -246,7 +253,7 @@ function PipelineEditor({ dir, view, pipeline, base, reload, onNotice }: { dir: 
                 <div className="flex flex-row items-center gap-1.5">
                   <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-text-muted" aria-hidden />
                   <span className="text-xs text-text-muted">{i + 1}</span>
-                  <Link to={`/pipes/project/${encodeURIComponent(view.label)}/${encodeURIComponent(step.pipe)}`} draggable={false} className="font-medium truncate hover:underline" title={`Open ${label(step.pipe)}'s page`}>
+                  <Link to={`${where.pipesBase}/${encodeURIComponent(step.pipe)}`} draggable={false} className="font-medium truncate hover:underline" title={`Open ${label(step.pipe)}'s page`}>
                     {label(step.pipe)}
                   </Link>
                   {!signOff && (
@@ -290,7 +297,7 @@ function PipelineEditor({ dir, view, pipeline, base, reload, onNotice }: { dir: 
           </li>
         </ol>
         <p className="text-xs text-text-muted">Drag to reorder. Pipes are made on the{' '}
-          <Link className="underline hover:text-text" to={`/pipes/project/${encodeURIComponent(view.label)}`}>
+          <Link className="underline hover:text-text" to={where.pipesBase}>
             Pipes tab
           </Link>
           ; taking one off here leaves the pipe and its rules as they are.

@@ -1,3 +1,4 @@
+import { libraryPipelinesFor } from '../library/copy'
 import type { EndeavorView, NodeSummary, PipelineRef, PipeRunView, ProjectEndeavors, RootSummary, RunView } from '../../shared/api-types'
 import { emit } from '../events'
 import { commitMessage, commitTree, gitMaybe, lines, revParse, showFile } from '../git'
@@ -82,6 +83,7 @@ export async function projectEndeavors(dir: string): Promise<ProjectEndeavors> {
     roots,
     drafts: state.drafts.map((d) => ({ ...d, kind: 'draft' as const })),
     pipelines: await pipelineRefs(dir),
+    libraryPipelines: await libraryPipelinesFor(dir).catch(() => []),
   }
 }
 

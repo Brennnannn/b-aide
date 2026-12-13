@@ -25,7 +25,8 @@ export const SIGN_OFF = 'sign-off'
 export type PipelineStep = { pipe: string; appliesTo: AppliesTo; starts: Starts; approves: Approves }
 
 /** `b-aide/pipelines/<id>.md`. */
-export type Pipeline = { id: string; name: string; default: boolean; pipes: PipelineStep[] }
+/** `copiedFrom`, when set, names the pipeline in your library this one was copied from (chunk 12). */
+export type Pipeline = { id: string; name: string; default: boolean; pipes: PipelineStep[]; copiedFrom?: CopiedFrom | null }
 
 export type TurnLimit = { base: number; perNode: number; cap: number }
 export type CopiedFrom = { library: string; version: string }
@@ -174,7 +175,7 @@ export function parsePipeline(id: string, text: string): Parsed<Pipeline> {
   const read = frontmatter(text, place, `pipelines/${id}.md`)
   if ('level' in read) return { value: null, problems: [...problems, read] }
   const f = fields(read.data, place, problems)
-  f.unknown(['name', 'default', 'pipes'], 'A pipeline')
+  f.unknown(['name', 'default', 'pipes', 'copiedFrom'], 'A pipeline')
   const name = f.string('name', id)
   const isDefault = read.data.default ?? false
   if (typeof isDefault !== 'boolean') f.error('`default` must be `true` or `false`.')
@@ -204,7 +205,7 @@ export function parsePipeline(id: string, text: string): Parsed<Pipeline> {
       for (const key of Object.keys(raw)) if (!['pipe', 'appliesTo', 'starts', 'approves'].includes(key)) f.error(`${where} (\`${pipe}\`) has no \`${key}\` setting.`)
       pipes.push({ pipe, appliesTo: pick('appliesTo', APPLIES_TO), starts: pick('starts', STARTS), approves: pick('approves', APPROVES) })
     })
-  return { value: { id, name, default: isDefault === true, pipes }, problems }
+  return { value: { id, name, default: isDefault === true, pipes, copiedFrom: f.copiedFrom() }, problems }
 }
 
 /** Parses `b-aide/pipes/<id>/pipe.md`. */

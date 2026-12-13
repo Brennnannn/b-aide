@@ -10,10 +10,10 @@ Resumed: only what's new since your last reply, or part 6.
 -->
 
 <!-- 1. Where. -->
-You're changing {what} in this project, with {name}. You're in a worktree at {worktree}: it's
+You're changing {what} in {place}, with {name}. You're in a worktree at {worktree}: it's
 `{complete}` as it is now, and B-aide moves it to that branch's tip before each of your turns. The
-pipe's folder is `{folder}` there; change it only through `write_pipe`. The project's rules are
-under `b-aide/rules/`, its other pipes under `b-aide/pipes/`.
+pipe's folder is `{folder}` there; change it only through `write_pipe`. Its rules are under
+`{rules_folder}/`, its other pipes under `{pipes_folder}/`.
 
 <!-- 2. Where the pipe sits: every pipeline that lists it, and the project's pipes and rules. -->
 <pipelines>

@@ -132,9 +132,11 @@ export function projectActions(dir: string) {
     editDraft: (id: string, edit: Partial<Pick<DraftEntry, 'title' | 'pipeline'>>) =>
       commit(dir, entries().map((e) => (e.id === id && e.kind === 'draft' ? { ...e, ...edit } : e)), { layout: false }),
     /** Sending a draft's first message creates the root; resolves with its ID. */
-    create: async (id: string, message: string) => {
-      const draft = entries().find((e): e is DraftEntry => e.id === id && e.kind === 'draft')
-      if (!draft) throw new Error('That draft is gone.')
+    create: async (id: string, message: string, pipeline?: string) => {
+      const found = entries().find((e): e is DraftEntry => e.id === id && e.kind === 'draft')
+      if (!found) throw new Error('That draft is gone.')
+      // A pipeline just copied in from your library is the one it starts with
+      const draft = pipeline ? { ...found, pipeline } : found
       const { id: root } = await api.createRoot(dir, draft, message)
       await load(dir)
       return root
@@ -156,7 +158,8 @@ export function useProjectEndeavors(dir: string) {
     void load(dir)
   }, [dir])
   useAppEvents((event) => {
-    if (event.type !== 'rules' && event.project === dir) void load(dir)
+    // Your library's changes reach New endeavor's list of its pipelines
+    if (event.type === 'library' || (event.type !== 'rules' && event.project === dir)) void load(dir)
   })
   return state
 }

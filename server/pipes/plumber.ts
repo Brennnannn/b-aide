@@ -10,7 +10,8 @@ import { readSnapshot } from '../endeavors/states'
 import { fill, loadPrompt, templateParts } from '../agents/prompts'
 import { clearRun, isRunning, runAgent, stopRun, ToolError, type AgentJob, type ToolDef } from '../agents/sessions'
 import { checkFields, fail } from '../agents/tool-checks'
-import { readCatalog } from '../pipeline/catalog'
+import { pipesDir, readCatalog, rulesDir } from '../pipeline/catalog'
+import { isLibrary } from '../library/repo'
 import { failureText, type RuleFailure } from '../pipeline/mechanical'
 import { pipeBreadcrumb } from '../pipeline/tools'
 import { readState, runKey, updateState, type PipeChangeRecord } from '../state'
@@ -67,6 +68,7 @@ export async function openChange(dir: string, pipe: string | null, opts: { start
     pipe,
     folder: pipe ?? '',
     worktree,
+    pipesDir: pipesDir(dir),
     base,
     mine: seen?.mine ?? [],
     turns: [],
@@ -256,7 +258,10 @@ async function job(dir: string, id: string): Promise<AgentJob> {
         what: r.pipe === SIGN_OFF ? 'Sign-off’s settings' : r.pipe ? `the pipe \`${r.pipe}\`` : 'a new pipe',
         complete: await completeBranch(dir),
         worktree: r.worktree.replace(/\\/g, '/'),
-        folder: `b-aide/pipes/${r.pipe ?? '<its id>'}/`,
+        folder: `${pipesDir(dir)}/${r.pipe ?? '<its id>'}/`,
+        place: isLibrary(dir) ? `${you}'s library (their own pipes, pipelines and rules, which they copy into projects)` : 'this project',
+        rules_folder: rulesDir(dir),
+        pipes_folder: pipesDir(dir),
         pipelines: [pipelinesText(catalog, r.pipe), r.started ? `### The order the case ran under\n\n${r.started.snapshot}` : ''].filter(Boolean).join('\n\n'),
         catalog: catalogText(catalog),
         pipe: inEffect?.hasFile ? `\`\`\`markdown\n${pipeText(inEffect.draft).trimEnd()}\n\`\`\`` : '',
@@ -352,7 +357,7 @@ function plumberTools(dir: string, id: string): ToolDef[] {
         })
         notify(dir)
         const notes = problems.filter((p) => p.level !== 'error')
-        return `Written to b-aide/pipes/${folder}/pipe.md.${notes.length ? `\n\nNotes (not errors):\n${problemsText(notes)}` : ''}`
+        return `Written to ${pipesDir(dir)}/${folder}/pipe.md.${notes.length ? `\n\nNotes (not errors):\n${problemsText(notes)}` : ''}`
       },
     },
     {

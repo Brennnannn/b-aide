@@ -41,11 +41,13 @@ function PipeListView({ where }: { where: PipesWhere }) {
   useEffect(load, [load])
   useAppEvents((event) => {
     if ((event.type === 'pipes' || event.type === 'project') && event.project === where.project) load()
+    if (event.type === 'library' && where.library) load()
   })
 
   return (
     <Frame format="cornered-end" className={`gap-4 ${headerBump}`}>
       <h1 className="text-2xl font-semibold truncate">{where.label}</h1>
+      {where.library && <p className="text-sm text-text-muted">Your own pipes, kept in your library to copy into projects. Each lists your rules; copying it into a project copies them too.</p>}
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-3">
         {error && <p className="text-error">{error}</p>}
         {list?.problem && <p className="text-text-muted">{list.problem}</p>}

@@ -4,22 +4,24 @@ import { checkPipeline, checkProject, parsePipeline, SIGN_OFF, SLUG, type Pipeli
 import { AdvanceError, advance, checkedOutBranches, commitMessage, commitTree, gitMaybe, lines, revParse, type FileChange } from '../git'
 import { completeBranch } from '../endeavors/store'
 import { emit } from '../events'
-import { PIPELINES_DIR, readCatalog } from './catalog'
+import { pipelinesDir, readCatalog } from './catalog'
+import { isLibrary, libraryChanged, withLibraryLock } from '../library/repo'
+import { libraryLink } from '../library/copy'
 
 /**
  * The Pipelines tab's server side (planning/pipeline-build.md, chunk 10): what the page shows,
  * and Save, Make default and Delete, each one commit on `complete` made the way the legislator's
  * Save makes one (chunk 9): `commitTree` from the tip at Save time, moved by `advance()`, authored
- * by you. A pipeline joins a project when an endeavor picks it from your library (chunk 12), so
- * nothing here makes a new one. Pipes are only referenced: creating and deleting them is the
- * Pipes tab's (chunk 11).
+ * by you. New pipeline (chunk 12) makes one with only Sign-off on its row. Pipes are only
+ * referenced: creating and deleting them is the Pipes tab's (chunk 11). Your library's pipelines
+ * are edited the same way, on its `main`.
  */
 
-const file = (id: string) => `${PIPELINES_DIR}/${id}.md`
+const file = (dir: string, id: string) => `${pipelinesDir(dir)}/${id}.md`
 
 /** The blob a pipeline's file is at `rev`, or `null` when it has none: what the page loaded, to refuse a Save over a change made since. */
 async function blobOf(dir: string, rev: string, id: string): Promise<string | null> {
-  return (await gitMaybe(dir, ['rev-parse', '--verify', '--quiet', `${rev}:${file(id)}`]))?.trim() || null
+  return (await gitMaybe(dir, ['rev-parse', '--verify', '--quiet', `${rev}:${file(dir, id)}`]))?.trim() || null
 }
 
 /** The page's data: the project's pipelines (by name), every pipe a row can reference, and the problems. */
@@ -31,6 +33,7 @@ export async function pipelinesView(dir: string): Promise<PipelinesView> {
       ...p,
       base: catalog.commit ? await blobOf(dir, catalog.commit, p.id) : null,
       problems: catalog.problems.filter((x) => x.place.kind === 'pipeline' && x.place.id === p.id),
+      link: await libraryLink(dir, 'pipeline', p.id, p.copiedFrom),
     })),
   )
   const pipes = catalog.pipes
@@ -38,11 +41,12 @@ export async function pipelinesView(dir: string): Promise<PipelinesView> {
     .sort((a, b) => a.name.localeCompare(b.name))
   return {
     project: dir,
-    label: path.basename(dir),
+    label: isLibrary(dir) ? 'Your library' : path.basename(dir),
     completeBranch: catalog.completeBranch,
     pipelines,
     pipes,
     problems: catalog.problems.filter((x) => x.place.kind === 'project'),
+    library: isLibrary(dir),
   }
 }
 
@@ -59,7 +63,8 @@ export function pipelineText(p: Pipeline): string {
     s.pipe === SIGN_OFF
       ? `  - { pipe: ${SIGN_OFF} }`
       : `  - { pipe: ${(s.pipe + ',').padEnd(wp)} appliesTo: ${(s.appliesTo + ',').padEnd(wa)} starts: ${(s.starts + ',').padEnd(ws)} approves: ${s.approves} }`
-  return ['---', `name: ${yamlString(p.name)}`, ...(p.default ? ['default: true'] : []), 'pipes:', ...p.pipes.map(step), '---', ''].join('\n')
+  const copied = p.copiedFrom ? [`copiedFrom: { library: ${p.copiedFrom.library}, version: ${p.copiedFrom.version} }`] : []
+  return ['---', `name: ${yamlString(p.name)}`, ...(p.default ? ['default: true'] : []), ...copied, 'pipes:', ...p.pipes.map(step), '---', ''].join('\n')
 }
 
 /** What changed, one line each, for the commit's body. */
@@ -107,8 +112,10 @@ async function commitOnComplete(dir: string, id: string, base: string | null, bu
     const commit = await commitTree(dir, tip, changes, message)
     if (!commit) throw refuse('Nothing to save: the pipeline is as it is on complete.')
     try {
-      await advance(dir, branch, tip, commit)
+      // Your library's advance merges into ~/.b-aide's own index, so it waits its turn there
+      await (isLibrary(dir) ? withLibraryLock(() => advance(dir, branch, tip, commit)) : advance(dir, branch, tip, commit))
       emit({ type: 'project', project: dir })
+      if (isLibrary(dir)) libraryChanged()
       return commit
     } catch (error) {
       if (error instanceof AdvanceError && error.reason === 'moved' && attempt === 0) continue
@@ -128,7 +135,7 @@ async function commitOnComplete(dir: string, id: string, base: string | null, bu
 /** The project's pipelines at `rev`, read the way the catalog reads them. */
 async function pipelinesAt(dir: string, rev: string): Promise<Pipeline[]> {
   const out: Pipeline[] = []
-  for (const name of lines(await gitMaybe(dir, ['ls-tree', '--name-only', rev, `${PIPELINES_DIR}/`]))) {
+  for (const name of lines(await gitMaybe(dir, ['ls-tree', '--name-only', rev, `${pipelinesDir(dir)}/`]))) {
     if (!name.endsWith('.md')) continue
     const id = path.posix.basename(name, '.md')
     const text = await gitMaybe(dir, ['show', `${rev}:${name}`])
@@ -153,17 +160,17 @@ export async function savePipeline(dir: string, req: SaveRequest): Promise<{ com
   if (!req.name.trim()) throw refuse('A pipeline needs a name.')
   const catalog = await readCatalog(dir)
   const before = catalog.pipelines.find((p) => p.id === req.id)
-  if (!before) throw refuse(`There's no pipeline ${req.id} on ${catalog.completeBranch}: a pipeline joins a project when an endeavor picks it from your library.`)
+  if (!before) throw refuse(`There's no pipeline ${req.id} on ${catalog.completeBranch}.`)
   // Sign-off's settings are built in, whatever the page sent
   const pipes = req.pipes.map((s) => (s.pipe === SIGN_OFF ? { pipe: SIGN_OFF, appliesTo: 'root' as const, starts: 'automatically' as const, approves: 'you' as const } : { pipe: s.pipe, appliesTo: s.appliesTo, starts: s.starts, approves: s.approves }))
-  const after: Pipeline = { id: req.id, name: req.name.trim(), default: before.default, pipes }
+  const after: Pipeline = { id: req.id, name: req.name.trim(), default: before.default, pipes, copiedFrom: before.copiedFrom ?? null }
   const problems = [...checkPipeline(after, new Map(catalog.pipes.map((p) => [p.id, p]))), ...checkProject(catalog.pipelines.map((p) => (p.id === req.id ? after : p)))]
   if (problems.some((p) => p.level === 'error')) throw refuse(`Not saved:\n${errorsText(problems)}`)
   const names = new Map(catalog.pipes.map((p) => [p.id, p.name]))
   const commit = await commitOnComplete(dir, req.id, req.base, async () => {
     const body = changeLines(before, after, names)
     const onlyName = body.length === 1 && before.name !== after.name
-    return { changes: [{ path: file(req.id), content: pipelineText(after) }], subject: `Pipeline: ${onlyName ? 'rename' : 'change'} ${req.id}`, body }
+    return { changes: [{ path: file(dir, req.id), content: pipelineText(after) }], subject: `Pipeline: ${onlyName ? 'rename' : 'change'} ${req.id}`, body }
   })
   return { commit }
 }
@@ -175,7 +182,7 @@ export async function makeDefault(dir: string, id: string, base: string | null):
     const target = all.find((p) => p.id === id)
     if (!target) throw refuse(`There's no pipeline ${id}.`)
     const old = all.filter((p) => p.default && p.id !== id)
-    const changes = [{ path: file(id), content: pipelineText({ ...target, default: true }) }, ...old.map((p) => ({ path: file(p.id), content: pipelineText({ ...p, default: false }) }))]
+    const changes = [{ path: file(dir, id), content: pipelineText({ ...target, default: true }) }, ...old.map((p) => ({ path: file(dir, p.id), content: pipelineText({ ...p, default: false }) }))]
     return { changes, subject: `Pipeline: change ${id}`, body: [`Made the default${old.length ? ` (was ${old.map((p) => p.name).join(', ')})` : ''}.`] }
   })
   return { commit }
@@ -191,14 +198,34 @@ export async function deletePipeline(dir: string, id: string, base: string | nul
     const all = await pipelinesAt(dir, tip)
     const target = all.find((p) => p.id === id)
     if (!target) throw refuse(`There's no pipeline ${id}.`)
-    const changes: FileChange[] = [{ path: file(id), content: null }]
+    const changes: FileChange[] = [{ path: file(dir, id), content: null }]
     const body: string[] = []
     const next = target.default ? all.filter((p) => p.id !== id).sort(byNameOrder)[0] : undefined
     if (next) {
-      changes.push({ path: file(next.id), content: pipelineText({ ...next, default: true }) })
+      changes.push({ path: file(dir, next.id), content: pipelineText({ ...next, default: true }) })
       body.push(`${next.name} is the default now.`)
     }
     return { changes, subject: `Pipeline: delete ${id}`, body }
   })
   return { commit }
+}
+
+/**
+ * New pipeline (decided 2026-12-13): its ID from its name, a row holding only Sign-off, the
+ * default when it's the first. One commit, `Pipeline: add <id>`.
+ */
+export async function createPipeline(dir: string, name: string): Promise<{ commit: string; id: string }> {
+  const trimmed = name.trim()
+  if (!trimmed) throw refuse('A pipeline needs a name.')
+  const id = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  if (!SLUG.test(id)) throw refuse('Its name makes no ID: use some letters or digits.')
+  const catalog = await readCatalog(dir)
+  if (catalog.pipelines.some((p) => p.id === id)) throw refuse(`There's a pipeline \`${id}\` already. Choose another name.`)
+  const pipeline: Pipeline = { id, name: trimmed, default: catalog.pipelines.length === 0, pipes: [{ pipe: SIGN_OFF, appliesTo: 'root', starts: 'automatically', approves: 'you' }] }
+  const commit = await commitOnComplete(dir, id, null, async () => ({
+    changes: [{ path: file(dir, id), content: pipelineText(pipeline) }],
+    subject: `Pipeline: add ${id}`,
+    body: [`Made ${trimmed}${pipeline.default ? ', the default' : ''}, with only Sign-off on it.`],
+  }))
+  return { commit, id }
 }

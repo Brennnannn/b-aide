@@ -12,6 +12,9 @@ import { LegislatorChat } from './legislator-chat'
 import { draftToForm, emptyForm, emptyStep, formToDraft, STEP_TYPE_OPTIONS, type RuleForm } from './rule'
 import { useRulesWhere, type RulesWhere } from './rules-nav'
 
+/** How the server names your library among the places a rule is on (chunk 12). */
+const LIBRARY_LABEL = 'your library'
+
 /** A rule's name is its folder name, so it's kebab-case. */
 const ruleName = matchesPattern(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Lowercase letters, numbers and dashes, like color-tokens')
 
@@ -251,7 +254,7 @@ function Pipes({ page, scope, project }: { page: RulePage; scope: string; projec
           {page.pipes.map((p, i) => (
             <span key={`${p.project ?? ''}/${p.pipe}`}>
               {i > 0 && ', '}
-              <Link className="underline hover:text-text" to={`/pipes/project/${encodeURIComponent(p.project ?? project)}/${encodeURIComponent(p.pipe)}`}>
+              <Link className="underline hover:text-text" to={p.project === LIBRARY_LABEL ? `/pipes/user/${encodeURIComponent(p.pipe)}` : `/pipes/project/${encodeURIComponent(p.project ?? project)}/${encodeURIComponent(p.pipe)}`}>
                 {p.project ? `${p.project} › ${p.pipeName}` : p.pipeName}
               </Link>
             </span>

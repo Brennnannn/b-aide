@@ -4,6 +4,8 @@ import type { PipeDraft } from '../../shared/pipe-draft'
 import { unitTop } from '../../shared/node-state'
 import { isDirectory } from '../config'
 import { readCatalog } from '../pipeline/catalog'
+import { libraryLink } from '../library/copy'
+import { isLibrary } from '../library/repo'
 import { readState } from '../state'
 import { acceptPipeSuggestion, changeFromEscalation, changeOn, changeView, openChange, retryChange, sendMessage, stopChange } from './plumber'
 import { cancelPipeChange, deletePipe, savePipeChange } from './save'
@@ -33,6 +35,8 @@ async function pipePage(dir: string, id: string | null, changeId: string | null)
     yourRules: rules.yours,
     pipelines: pipe ? catalog.pipelines.filter((p) => p.pipes.some((s) => s.pipe === pipe)).map((p) => p.name) : [],
     problems: inEffect?.problems ?? [],
+    link: pipe ? await libraryLink(dir, 'pipe', pipe, catalog.pipes.find((p) => p.id === pipe)?.copiedFrom) : null,
+    library: isLibrary(dir),
   }
 }
 
@@ -47,7 +51,7 @@ export async function handlePipesRoute(route: string, url: URL, readBody: () => 
       const newChanges = Object.values(readState(dir).pipeChanges)
         .filter((c) => c.pipe === null)
         .map((c) => ({ id: c.id, name: c.unnamed?.name || c.folder || 'New pipe' }))
-      const list: PipeList = { project: dir, label: path.basename(dir), pipes, newChanges, ...(problem ? { problem } : {}) }
+      const list: PipeList = { project: dir, label: isLibrary(dir) ? 'Your library' : path.basename(dir), pipes, newChanges, ...(problem ? { problem } : {}) }
       send(200, list)
       return true
     }

@@ -24,9 +24,24 @@ export type Status = {
   projects: ProjectRef[]
   /** Everything B-aide needs is in place; otherwise the app sends you to /setup. */
   ready: boolean
+  /** Your library's folder (`~/.b-aide/`): the "project" its Pipes and Pipelines pages read. */
+  library: string
 }
 
 export type ProjectRef = { dir: string; name: string }
+
+/** Your library (`~/.b-aide/` as a git repo, chunk 12) as Settings shows it. */
+export type LibraryStatus = {
+  dir: string
+  remote: string | null
+  /** Commits here the remote lacks, and the other way, as of the last fetch; `null` with no remote or no remote `main`. */
+  ahead: number | null
+  behind: number | null
+  /** The library's last commit, `<short hash> <subject>`. */
+  head: string | null
+  /** What the last pull or Sync did, this launch. */
+  last: { at: string; ok: boolean; message: string } | null
+}
 
 /** What Set up did: started a repository or not, and the `Instantiate B-aide` commit (`null` when nothing was missing). */
 export type SetUpResult = { initialized: boolean; commit: string | null; branch: string; status: Status }
@@ -221,7 +236,7 @@ export type EndeavorCost = {
  * What `/api/events` says changed, so the app refetches it: a project's sidebar (roots, layout,
  * drafts), or one root endeavor (any node in it, its Dialogues, its runs).
  */
-export type AppEvent = { type: 'project'; project: string } | { type: 'endeavor'; project: string; root: string } | { type: 'rules'; scope: string } | { type: 'pipes'; project: string }
+export type AppEvent = { type: 'project'; project: string } | { type: 'endeavor'; project: string; root: string } | { type: 'rules'; scope: string } | { type: 'pipes'; project: string } | { type: 'library' }
 
 /** One turn of a Dialogue as its file holds it: who spoke, their text, and a Claude turn's Findings. */
 export type DialogueTurn = { who: 'you' | 'claude' | 'code'; name: string; text: string; findings?: string }
@@ -241,9 +256,11 @@ export type PipelinesView = {
   project: string
   label: string
   completeBranch: string
-  pipelines: (Pipeline & { base: string | null; problems: Problem[] })[]
+  pipelines: (Pipeline & { base: string | null; problems: Problem[]; link: LibraryLink | null })[]
   pipes: { id: string; name: string; kind: Pipe['kind']; problems: string[] }[]
   problems: Problem[]
+  /** This page is your library's. */
+  library: boolean
 }
 
 /** A new root before its first message: this machine only (planning/language.md, A new root). */
@@ -253,7 +270,14 @@ export type DraftEntry = { id: string; parent: string | null; kind: 'draft'; tit
 export type RootSummary = { id: string; title: string; summary: string; pill: RootPill | null; pipeNames: Record<string, string>; acting: boolean; worktree: { path: string; port: number } | null }
 
 /** A project's sidebar: the layout, its roots, this machine's drafts, and the pipelines a new root can pick. */
-export type ProjectEndeavors = { layout: LayoutEntry[]; roots: RootSummary[]; drafts: DraftEntry[]; pipelines: PipelineRef[] }
+export type ProjectEndeavors = {
+  layout: LayoutEntry[]
+  roots: RootSummary[]
+  drafts: DraftEntry[]
+  pipelines: PipelineRef[]
+  /** Your library's pipelines this project has no copy of: picking one copies it in (chunk 12). */
+  libraryPipelines: PipelineRef[]
+}
 
 /**
  * A run's suggestion (planning/conceptual/pipeline.md, The routes in: `suggest_change` replaces
@@ -446,6 +470,10 @@ export type PipePage = {
   pipelines: string[]
   /** What Delete pipe would say, or why it's refused. */
   problems: { level: 'error' | 'warning'; message: string }[]
+  /** Where it came from in your library, when it's a copy (chunk 12). */
+  link: LibraryLink | null
+  /** This page is your library's. */
+  library: boolean
 }
 
 export type PipeChangeView = {
@@ -510,4 +538,60 @@ export type RuleChangeView = {
   rewrites: string[]
   /** Where you came from: Save and Cancel go back there. */
   from?: { kind: 'escalation' | 'suggestion'; project: string; node: string; label: string }
+}
+
+// ---- Your library: copying both ways (planning/pipeline-build.md, chunk 12) ----
+
+export type LibraryItemKind = 'pipeline' | 'pipe' | 'rule'
+export type CopyDirection = 'to-library' | 'to-project'
+/** For an ID the other side already uses: use its own (copy nothing), replace it, or copy in under a new ID. */
+export type CopyChoice = 'keep' | 'replace' | 'rename'
+
+/**
+ * One thing a copy carries. `new`: the other side hasn't the ID; `same`: it has the same content;
+ * `linked`: a different version of the same thing (its `copiedFrom` says so); `different`: another
+ * thing with the same ID, which you must choose for.
+ */
+export type CopyRow = {
+  key: string
+  kind: LibraryItemKind
+  id: string
+  name: string
+  state: 'new' | 'same' | 'linked' | 'different'
+  primary: boolean
+  choices: CopyChoice[]
+  preset: CopyChoice | null
+  /** What else on the other side uses it, which Replace changes (running endeavors included). */
+  usedBy: string[]
+  /** A free ID for Rename. */
+  suggested: string
+}
+
+export type CopyDiff = { title: string; before: string; after: string }
+
+export type CopyPlan = {
+  direction: CopyDirection
+  project: string
+  projectLabel: string
+  kind: 'pipeline' | 'pipe'
+  id: string
+  name: string
+  rows: CopyRow[]
+  /** The pressed item's file: both sides since the version it was copied at, or what the other side would get. */
+  diffs: CopyDiff[]
+}
+
+export type CopyChoices = Record<string, { choice: CopyChoice; rename?: string }>
+export type CopyResult = { id: string; libraryCommit: string | null; projectCommit: string | null }
+
+/** A project's pipe or pipeline that came from your library, as its page shows it. */
+export type LibraryLink = {
+  library: string
+  version: string
+  /** Your library still has it. */
+  exists: boolean
+  /** Your library changed it since this copy was made. */
+  newer: boolean
+  /** The project's copy changed since it was made. */
+  changedHere: boolean
 }

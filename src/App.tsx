@@ -52,6 +52,9 @@ const router = createBrowserRouter([
           { path: 'project/:project', element: <PipesPage /> },
           { path: 'project/:project/new', element: <PipePage /> },
           { path: 'project/:project/:id', element: <PipePage /> },
+          { path: 'user', element: <PipesPage /> },
+          { path: 'user/new', element: <PipePage /> },
+          { path: 'user/:id', element: <PipePage /> },
         ],
       },
       {
@@ -61,6 +64,8 @@ const router = createBrowserRouter([
           { index: true, element: <PipelinesIndex /> },
           { path: 'project/:project', element: <PipelinesPage /> },
           { path: 'project/:project/:id', element: <PipelinesPage /> },
+          { path: 'user', element: <PipelinesPage /> },
+          { path: 'user/:id', element: <PipelinesPage /> },
         ],
       },
       { path: '/settings', element: <SettingsNav />, children: [{ index: true, element: <SettingsPage /> }] },

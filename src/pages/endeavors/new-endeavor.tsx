@@ -3,11 +3,14 @@ import { useHeaderBumpCtx } from '@ui'
 import { useEffect, useState } from 'react'
 import type { DraftEntry, PipelineRef, ProjectRef } from '../../../shared/api-types'
 import { Endeavor } from '../../components/endeavor/endeavor'
+import { CopyDialog, type CopyTarget } from '../../components/library/copy-dialog'
 import { ExplorerNav } from '../../components/nav/explorer-nav'
 import { PaneLayout } from '../../components/pane-layout/pane-layout'
 import { endeavorPath } from '../../lib/endeavor-path'
 import { projectPath } from '../../lib/projects'
 import { projectActions } from './project-store'
+
+const LIBRARY = 'library:'
 
 const fieldClass =
   'w-full min-w-0 rounded-lg border border-trim bg-background px-3 py-2 text-text placeholder-text-muted focus:border-primary focus:outline-none'
@@ -20,7 +23,7 @@ const fieldClass =
  * Sending creates the root: its slug comes from the title, and it takes the draft's place in the
  * sidebar. Until then nothing is on disk, so leaving it just leaves a draft.
  */
-export function NewEndeavorPage({ project, draft, pipelines }: { project: ProjectRef; draft: DraftEntry; pipelines: PipelineRef[] }) {
+export function NewEndeavorPage({ project, draft, pipelines, libraryPipelines }: { project: ProjectRef; draft: DraftEntry; pipelines: PipelineRef[]; libraryPipelines: PipelineRef[] }) {
   const navigate = useNavigate()
   const headerBump = useHeaderBumpCtx(true)
   const sidebar = projectActions(project.dir)
@@ -30,18 +33,33 @@ export function NewEndeavorPage({ project, draft, pipelines }: { project: Projec
 
   // A draft naming a pipeline that's since been deleted (or never set) falls back to the default
   const fallback = pipelines.find((p) => p.default && !p.problem)?.id
-  const known = pipelines.some((p) => p.id === draft.pipeline)
+  // Your library's are `library:<id>` here; picking one copies it in when you send (chunk 12)
+  const fromLibrary = draft.pipeline.startsWith(LIBRARY) ? draft.pipeline.slice(LIBRARY.length) : null
+  const known = pipelines.some((p) => p.id === draft.pipeline) || libraryPipelines.some((p) => p.id === fromLibrary)
+  const [copying, setCopying] = useState<{ target: CopyTarget; message: string } | null>(null)
   useEffect(() => {
     if (!known && fallback && draft.pipeline !== fallback) sidebar.editDraft(draft.id, { pipeline: fallback })
   }, [known, fallback, draft.id, draft.pipeline, sidebar])
 
-  const blocked = creating ? 'Creating it…' : !title ? 'Give it a title first' : !pipelines.length ? 'This project has no pipeline yet' : !draft.pipeline ? 'Pick a pipeline first' : pipelines.find((p) => p.id === draft.pipeline)?.problem ? 'That pipeline has errors: pick another' : undefined
+  const picked = fromLibrary ? libraryPipelines.find((p) => p.id === fromLibrary) : pipelines.find((p) => p.id === draft.pipeline)
+  const blocked = creating ? 'Creating it…' : !title ? 'Give it a title first' : !pipelines.length && !libraryPipelines.length ? 'There’s no pipeline to pick yet' : !draft.pipeline ? 'Pick a pipeline first' : picked?.problem ? 'That pipeline has errors: pick another' : undefined
 
   const send = async (message: string) => {
+    if (fromLibrary) {
+      // Copied in first, asking only when an ID clashes; then created with the copy
+      setCreating(true)
+      setError(null)
+      setCopying({ target: { direction: 'to-project', project: project.dir, kind: 'pipeline', id: fromLibrary }, message })
+      return
+    }
+    await create(message)
+  }
+
+  const create = async (message: string, pipeline?: string) => {
     setCreating(true)
     setError(null)
     try {
-      const root = await sidebar.create(draft.id, message)
+      const root = await sidebar.create(draft.id, message, pipeline)
       navigate(endeavorPath(project, root), { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -89,25 +107,49 @@ export function NewEndeavorPage({ project, draft, pipelines }: { project: Projec
                         Pick a pipeline
                       </option>
                     )}
-                    {pipelines.map((p) => (
-                      <option key={p.id} value={p.id} disabled={Boolean(p.problem)}>
-                        {p.name}
-                        {p.default ? ' (default)' : ''}
-                        {p.problem ? ` · has errors: ${p.problem}` : ''}
-                      </option>
-                    ))}
+                    {pipelines.length > 0 && (
+                      <optgroup label={project.name}>
+                        {pipelines.map((p) => (
+                          <option key={p.id} value={p.id} disabled={Boolean(p.problem)}>
+                            {p.name}
+                            {p.default ? ' (default)' : ''}
+                            {p.problem ? ` · has errors: ${p.problem}` : ''}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {libraryPipelines.length > 0 && (
+                      <optgroup label="Your library (copied in when you send)">
+                        {libraryPipelines.map((p) => (
+                          <option key={p.id} value={`${LIBRARY}${p.id}`} disabled={Boolean(p.problem)}>
+                            {p.name}
+                            {p.problem ? ` · has errors: ${p.problem}` : ''}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
               </div>
               {!pipelines.length && (
                 <p className="text-sm text-text-muted">
-                  This project has no pipeline yet, so it can’t start an endeavor. Picking one from your library here comes later; see the project’s{' '}
+                  {libraryPipelines.length ? 'This project has no pipeline yet: pick one of your library’s, which is copied in when you send, or make one on the project’s ' : 'Neither this project nor your library has a pipeline yet. Make one on the project’s '}
                   <Link to={`/pipelines/project/${encodeURIComponent(project.name)}`} className="underline">
                     Pipelines
-                  </Link>
-                  .
+                  </Link>{' '}
+                  tab.
                 </p>
               )}
+              <CopyDialog
+                target={copying?.target ?? null}
+                quiet
+                onClose={() => setCopying((c) => (c && setCreating(false), null))}
+                onDone={(result) => {
+                  const message = copying?.message ?? ''
+                  setCopying(null)
+                  void create(message, result.id)
+                }}
+              />
               {error && <p className="text-sm text-error">{error}</p>}
             </div>
           </Endeavor>

@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { RuleDraft } from '../../shared/rule-draft'
 import { skillText } from '../../shared/rule-draft'
 import { readSettings, writeJsonAtomic } from '../config'
 import { AdvanceError, advance, checkedOutBranches, commitMessage, commitTree, gitMaybe, lines, revParse, showFile, type FileChange } from '../git'
 import { completeBranch } from '../endeavors/store'
-import { attachmentsFile, PIPES_DIR, personalRulesDir, RULES_DIR } from '../pipeline/catalog'
+import { attachmentsFile, personalRulesDir, pipesDir, RULES_DIR } from '../pipeline/catalog'
 import { onRuleSaved, onRuleChangeCancelled } from '../pipeline/runner'
 import { agentName, isRunning } from '../agents/sessions'
 import { updateState, type RuleChangeRecord } from '../state'
@@ -13,6 +13,7 @@ import { checkDraft, problemsText } from './checks'
 import { applyForm, changeRecord, closeChange, forKey, noteToLegislator } from './legislator'
 import { isUser, readAllAttachments, readDraft, ruleFilesOnComplete, stateDir, takeComplete } from './store'
 import { emit } from '../events'
+import { commitLibraryChanges, libraryDir } from '../library/repo'
 
 /**
  * Save and Cancel on a rule change (decided 2026-12-10, chunk 9). Save is one commit on
@@ -62,7 +63,7 @@ async function changesOnComplete(dir: string, tip: string, r: RuleChangeRecord, 
   changes.push(...next)
   const pipes: string[] = []
   if (r.rule && (r.deleting || draft.name !== r.rule)) {
-    for (const entry of lines(await gitMaybe(dir, ['ls-tree', '--name-only', tip, `${PIPES_DIR}/`]))) {
+    for (const entry of lines(await gitMaybe(dir, ['ls-tree', '--name-only', tip, `${pipesDir(dir)}/`]))) {
       const file = `${entry}/pipe.md`
       const text = await showFile(dir, tip, file)
       if (text === null) continue
@@ -106,7 +107,7 @@ export async function saveChange(scope: string, id: string, form?: RuleDraft): P
   }
   const name = r.deleting ? r.rule! : draft.name
   let commit: string | null = null
-  if (isUser(scope)) saveUserRule(r, draft)
+  if (isUser(scope)) commit = await saveUserRule(r, draft)
   else commit = await commitRuleChange(scope, r, draft)
 
   const started = r.started
@@ -155,8 +156,11 @@ async function commitRuleChange(dir: string, r: RuleChangeRecord, draft: RuleDra
   }
 }
 
-/** Your rule: its folder replaced in `~/.b-aide/rules/`, and your attachments renamed or cleared with it. */
-function saveUserRule(r: RuleChangeRecord, draft: RuleDraft) {
+/**
+ * Your rule: its folder replaced in `~/.b-aide/rules/`, your attachments and your library's pipes
+ * that list it renamed or cleared with it, all one commit in your library (chunk 12).
+ */
+async function saveUserRule(r: RuleChangeRecord, draft: RuleDraft): Promise<string | null> {
   const base = personalRulesDir()
   if (r.rule) rmSync(path.join(base, r.rule), { recursive: true, force: true })
   if (!r.deleting) {
@@ -174,6 +178,18 @@ function saveUserRule(r: RuleChangeRecord, draft: RuleDraft) {
     for (const pipes of Object.values(all)) for (const [pipe, names] of Object.entries(pipes)) pipes[pipe] = r.deleting ? names.filter((n) => n !== r.rule) : names.map((n) => (n === r.rule ? draft.name : n))
     writeJsonAtomic(attachmentsFile(), all)
   }
+  const renamed = r.rule && (r.deleting || r.rule !== draft.name) ? r.rule : null
+  if (renamed) {
+    const pipes = path.join(libraryDir, 'pipes')
+    for (const entry of existsSync(pipes) ? readdirSync(pipes, { withFileTypes: true }) : []) {
+      const file = path.join(pipes, entry.name, 'pipe.md')
+      if (!entry.isDirectory() || !existsSync(file)) continue
+      const text = readFileSync(file, 'utf8')
+      const next = rewriteRulesList(text, (names) => (r.deleting ? names.filter((n) => n !== renamed) : names.map((n) => (n === renamed ? draft.name : n))))
+      if (next !== text) writeFileSync(file, next)
+    }
+  }
+  return commitLibraryChanges(subject(r, draft), lastReply(r))
 }
 
 /** Cancel: the change and its draft go; an escalated run is told, and stays escalated; an accepted suggestion is open again. */

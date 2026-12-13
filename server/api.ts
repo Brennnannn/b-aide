@@ -12,13 +12,15 @@ import type { DraftEntry, LayoutEntry } from '../shared/api-types'
 import { handleAgentRoute } from './agents/sessions'
 import { handleRulesRoute } from './rules/api'
 import { handlePipesRoute } from './pipes/api'
+import { handleLibraryRoute } from './library/api'
+import { libraryDir, ready as libraryReady } from './library/repo'
 import { usageView } from './usage'
 import { noteApiOrigin } from './agents/launch'
 import { markDone, nodeAccept, nodeMessage, nodeOverride, nodeSendBack, nodeRetry, nodeStart, nodeStep, nodeStop, startFirstPipe } from './pipeline/runner'
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
 import { approvalView } from './pipeline/approval-view'
 import { readCatalog } from './pipeline/catalog'
-import { deletePipeline, makeDefault, pipelinesView, savePipeline, type SaveRequest } from './pipeline/edit'
+import { createPipeline, deletePipeline, makeDefault, pipelinesView, savePipeline, type SaveRequest } from './pipeline/edit'
 import { writeLayout } from './endeavors/store'
 import { emit, streamEvents } from './events'
 import { markInterruptedRuns, updateState } from './state'
@@ -60,6 +62,7 @@ async function status(): Promise<Status> {
     recentDirs: recentDirs.filter(isDirectory),
     projects: knownProjects(projects),
     ready: Boolean(auth?.loggedIn && project?.exists),
+    library: libraryDir,
   }
 }
 
@@ -77,11 +80,14 @@ function project(dir: string | null | undefined): string {
 async function handle(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'http://localhost')
   const route = `${req.method} ${url.pathname}`
+  // Your library is a repo before anything reads it (made once per launch, then pulled)
+  if (url.pathname.startsWith('/api/')) await libraryReady().catch((error: unknown) => console.error('Your library', error))
   noteApiOrigin(req.headers.host)
 
   if (await handleAgentRoute(req, res, url.pathname, () => readJson(req))) return
   if (await handleRulesRoute(route, url, () => readJson(req), (status, body) => send(res, status, body))) return
   if (await handlePipesRoute(route, url, () => readJson(req), (status, body) => send(res, status, body))) return
+  if (await handleLibraryRoute(route, () => readJson(req), (status, body) => send(res, status, body))) return
 
   switch (route) {
     case 'GET /api/events':
@@ -167,6 +173,11 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const body = await readJson<{ project?: string } & Partial<SaveRequest>>(req)
       const dir = project(body.project)
       return send(res, 200, await savePipeline(dir, { id: body.id ?? '', base: body.base ?? null, name: body.name ?? '', pipes: body.pipes ?? [] }))
+    }
+
+    case 'POST /api/pipelines/create': {
+      const body = await readJson<{ project?: string; name?: string }>(req)
+      return send(res, 200, await createPipeline(project(body.project), body.name ?? ''))
     }
 
     case 'POST /api/pipelines/default': {
