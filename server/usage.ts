@@ -6,7 +6,7 @@ import { readCatalog } from './pipeline/catalog'
 import { pipeLooks } from './pipes/store'
 
 /**
- * Settings > Agents' evidence, read from `~/.b-aide/usage.jsonl` (planning/agents.md, The log;
+ * Settings > Agents' evidence, read from `~/.b-aide/usage.jsonl` (planning/agents.md, Measuring and tuning;
  * chunk 11, decided 2026-12-10: real figures). One line per run, with the settings it ran with.
  * The legislator and the plumber are keyed by agent; each pipe by project and pipe ID, so a
  * renamed pipe keeps its history. Runs with the current model and effort are the figures; runs

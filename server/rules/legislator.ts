@@ -21,8 +21,8 @@ import { writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import path from 'node:path'
 
 /**
- * The legislator, for real (planning/pipeline-build.md, chunk 9; its older design in
- * planning/agents.md, Legislator). One conversation per open change to a rule (decided
+ * The legislator, for real (planning/pipeline-build.md, chunk 9; its design in
+ * planning/rules.md, Changing rules). One conversation per open change to a rule (decided
  * 2026-12-10), kept in program state until Save or Cancel. It works in a worktree detached at
  * `complete`'s tip, which takes `complete` in before every turn; its draft is the files under the
  * rule's folder there, which you edit on the form too. Its tools: `write_rule`, `write_rule_file`,

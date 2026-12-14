@@ -84,21 +84,6 @@ export type ProjectInspection = {
  */
 export type LayoutEntry = { id: string; parent: string | null } & ({ kind: 'folder'; name: string } | { kind: 'endeavor' })
 
-/** The stage an endeavor is in, when one is under way. See planning/agents.md. */
-/** `sign-off` is the root's alone: everything built, waiting for you to press Sign off (or preparing for it). */
-export type EndeavorStage = 'dialogue' | 'scoping' | 'building' | 'reviewing' | 'sign-off' | 'publishing'
-
-/**
- * Where a signed-off root's publish procedure is, for its pill (root only):
- * - `running`: a `run` step is going (stage `publishing`, acting).
- * - `confirm`: waiting at a `confirm` step for your Continue.
- * - `stopped`: a step failed; waiting for Retry step, Skip step or Abort.
- * - `aborted`: you aborted it. Signed off and not shipped, until Publish again, Mark shipped, or a
- *   later root's procedure carries it.
- * `step` is the step the procedure is at, counting from its first (the merge, after Sign off).
- */
-export type PublishPlace = { at: 'running' | 'confirm' | 'stopped' | 'aborted'; step?: number }
-
 /**
  * Why a run is stopped short of finishing (planning/agents.md, When a run fails):
  * - `paused`: the account hit its usage limit. Not a failure; code brings it back when the limit
@@ -124,14 +109,8 @@ export type RunFailure = {
 }
 
 /**
- * A review command running at a task's `submit` (or while sign-off prepares). `startedAt` (ms
- * since the epoch) while running; `seconds` once finished.
- */
-export type CheckRun = { rule: string; status: 'waiting' | 'running' | 'passed' | 'failed'; startedAt?: number; seconds?: number; output?: string }
-
-/**
- * One step of a publish procedure. Step 1 is the sign-off merge (`merge`, B-aide's own) when Sign
- * off started it, and left out for Publish again; the rest are the rule's.
+ * One step of a mechanical rule as it runs (at an agent pipe's exit, a mechanical pipe's run, or
+ * Sign-off's checks): a `run` command or a `confirm` for you. `merge` is B-aide's own step.
  * - `pending`: not reached yet. `running`: a `run` step going, since `startedAt` (ms since the epoch).
  * - `waiting`: a `confirm` step waiting for your Continue.
  * - `done`, `skipped` (you skipped it after a failure), `failed`.
@@ -150,36 +129,12 @@ export type ProcedureStep = {
   outputPath?: string
 }
 
-/** A publish procedure (planning/agents.md, Publish): a publish rule's steps run on `complete`. */
-export type Procedure = {
-  id: string
-  /** The publish rule it runs (the root's publish kind), and that rule's description. */
-  kind: string
-  description: string
-  /** Started by Sign off (with the merge as step 1), or by Publish again on an aborted root. */
-  startedBy: 'sign-off' | 'publish-again'
-  /** The commit its steps work on: the sign-off commit, or complete's tip for Publish again. */
-  startCommit: string
-  steps: ProcedureStep[]
-  /** Everything on `complete` at the start commit that no finished procedure has carried yet: what finishing it ships. */
-  ships: Carried[]
-  /** Set once it ended: finished (it shipped) or aborted, and when (ISO). */
-  ended?: { how: 'finished' | 'aborted'; at: string }
-}
-
 /**
- * Something on `complete` that no finished procedure has carried yet, so the next one that pushes
- * ships it too (planning/agents.md, Publish: git still decides what a push carries): a root signed
- * off and not shipped, an accepted rule change, or a commit you made on `complete` by hand.
- * `note` says where a root is ("paused at step 3", "aborted").
+ * Something on `complete` that a pipeline's Sign-off would carry out with it, since git decides
+ * what a push carries: a root signed off since that pipeline's last finish, a saved rule change,
+ * or a commit you made on `complete` by hand. `note` says more where there is more to say.
  */
 export type Carried = { kind: 'endeavor' | 'rule change' | 'commit'; title: string; note?: string; commit?: string }
-
-/**
- * How an aborted root came to be shipped without its own procedure finishing: carried by a later
- * root's finished procedure, or Mark shipped (by you, by hand). `at` is ISO.
- */
-export type ShippedOtherwise = { how: 'carried'; root: string; procedure: string; at: string } | { how: 'by-hand'; at: string }
 
 /**
  * One agent's evidence for the Usage view (planning/agents.md, Measuring and tuning), worked out
@@ -214,23 +169,15 @@ export type UsageView = {
   }[]
 }
 
+/**
+ * The latest `rate_limit_event` a run saw (Settings > Limits): the subscription's standing
+ * (`allowed`, `allowed_warning`, `rejected`), when its window resets (ISO), how much of it is used
+ * (0 to 1) when the CLI says, which window it is (`five_hour`, `seven_day`...), and when it was seen.
+ */
+export type SubscriptionLimit = { status: string; resetsAt: string | null; utilization: number | null; kind: string | null; at: string }
+
 /** A reason code gives to look at a setting, said as what it saw and what to consider. */
 export type UsageFlag = { setting: 'model' | 'maxTurns' | 'comingBack'; text: string }
-
-/**
- * What an endeavor has cost so far (planning/agents.md, What the UI shows: an endeavor's stats),
- * this node and every node under it: by agent, and by task with the outcomes code already keeps
- * (submits until it passed, review rounds, escalations). Rule changes it prompted count under
- * the legislator.
- */
-export type EndeavorCost = {
-  totalUsd: number
-  runs: number
-  /** Nodes under this one that the figures include. */
-  nodesBelow: number
-  byAgent: { agent: string; runs: number; turns: number; costUsd: number }[]
-  byTask: { id: string; label: string; runs: number; submits: number; reviewRounds: number; escalations: number; costUsd: number }[]
-}
 
 /**
  * What `/api/events` says changed, so the app refetches it: a project's sidebar (roots, layout,

@@ -6,7 +6,7 @@ import type { RuleDraft } from '../shared/rule-draft'
 import { configDir, projectKey, writeJsonAtomic } from './config'
 
 /**
- * B-aide's own state for one project (planning/language.md, Concepts: where that state lives):
+ * B-aide's own state for one project (planning/language.md, A new root: runtime state):
  * what the files and git can't show. One `state.json` per project in
  * `~/.b-aide/projects/<project key>/`, written whole and atomically on every change.
  */
@@ -25,12 +25,12 @@ export type WorktreeRecord = {
  * and to resume it with the same system text.
  */
 /** Which agent a session is: a pipe's run, or one of the agents that aren't pipes. */
-export type SessionAgent = 'pipe' | 'review' | 'legislator' | 'plumber'
+export type SessionAgent = 'pipe' | 'legislator' | 'plumber'
 
 export type SessionRecord = {
   id: string
   agent: SessionAgent
-  /** What it's for: a node, task or fix ID. */
+  /** What it's for: a unit, a rule change or a pipe change. */
   for: string
   root: string
   runFolder: string

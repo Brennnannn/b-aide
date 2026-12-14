@@ -115,7 +115,7 @@ The smaller the session, the smaller the saving: at 30k of history, compaction c
 
 Those figures assume compacting just before the cache expires. Compacting **after** it has expired, at the moment the session is reactivated, has to read the old context uncached (~169k × 1), so it costs more (~220k equivalents in total for this session), but it's still cheaper than the ~340k plain cold resume, and it never spends anything on a session nobody comes back to.
 
-**Decided for B-aide: no compaction.** Compaction pays only when a session is large and resumed cold. Build sessions run continuously, so the only such case is a Dialogue reactivated after its cache expired, and a Dialogue's conversation already lives in its dialogue file. So a cold Dialogue starts a **fresh session that reads the breadcrumb and the dialogue file** instead (see [agents.md](agents.md#dialogue-session)). That costs the startup context (usually cached) plus the file plus whatever code it re-reads, which is cheaper than either a cold resume or a compaction, and it starts from the exact record rather than a lossy summary.
+**Decided for B-aide: no compaction.** Compaction pays only when a session is large and resumed cold. Build sessions run continuously, so the only such case is a Dialogue reactivated after its cache expired, and a Dialogue's conversation already lives in its dialogue file. So a cold Dialogue starts a **fresh session that reads the breadcrumb and the dialogue file** instead (see [agents.md](agents.md#coming-back)). That costs the startup context (usually cached) plus the file plus whatever code it re-reads, which is cheaper than either a cold resume or a compaction, and it starts from the exact record rather than a lossy summary.
 
 ## Common advice
 

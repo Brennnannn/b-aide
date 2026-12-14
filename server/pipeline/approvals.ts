@@ -33,7 +33,7 @@ export type ApprovalDraft = {
   agent: string
   /** Every node already has a current approval by this pipe: an unchanged artifact then makes no approval commit. */
   alreadyCurrent: boolean
-  /** Your overrides of its mechanical rules, recorded as `B-aide-Override: <rule> (<reason>)` (rules.md, When review fails). */
+  /** Your overrides of its mechanical rules, recorded as `B-aide-Override: <rule> (<reason>)` (rules.md, When a check keeps failing). */
   overrides?: { rule: string; reason: string }[]
   /** Its worktree's key, when it isn't the unit's own (a redo beside a paused thrower). */
   space?: string
@@ -95,7 +95,7 @@ export class TipMovedError extends Error {
 /**
  * After the merge, commits a step brought into the worktree (a sync back, `git merge origin/prod`)
  * that B-aide didn't make: the approval keeps them as a second parent, so `complete` holds what
- * shipped and the next push fast-forwards (planning/agents.md, Publish: a step's commits come back).
+ * shipped and the next push fast-forwards (planning/conceptual/pipeline.md, Sign-off and publish).
  */
 async function foreignHead(dir: string, draft: ApprovalDraft, tip: string, head: string): Promise<string | null> {
   if (await revParse(dir, endeavorBranch(draft.root))) return null

@@ -1,4 +1,4 @@
-import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView, RuleList, RulePage, PipelinesView, PipeDeletion, PipeList, PipePage, UsageView, LibraryStatus, CopyChoices, CopyDirection, CopyPlan, CopyResult } from '../../shared/api-types'
+import type { DraftEntry, EndeavorView, LayoutEntry, ProjectEndeavors, ProjectInspection, SetUpResult, Status, ApprovalView, RuleList, RulePage, PipelinesView, PipeDeletion, PipeList, PipePage, UsageView, SubscriptionLimit, LibraryStatus, CopyChoices, CopyDirection, CopyPlan, CopyResult } from '../../shared/api-types'
 import type { PipeDraft } from '../../shared/pipe-draft'
 import type { PipelineStep } from '../../shared/pipeline'
 import type { RuleDraft } from '../../shared/rule-draft'
@@ -33,11 +33,11 @@ export const api = {
   /** Commits an edited setup command to `b-aide/settings.json` on the complete branch; `''` goes back to the suggestion. */
   commitSetupCommand: (dir: string, complete: string, setupCommand: string) =>
     request<{ commit: string | null }>('POST', '/api/project/setup-command', { dir, complete, setupCommand }),
-  /** A project's sidebar: layout, roots, this machine's drafts and its publish rules. */
+  /** A project's sidebar: layout, roots, this machine's drafts and its pipelines. */
   endeavors: (project: string) => request<ProjectEndeavors>('GET', `/api/endeavors?${new URLSearchParams({ project })}`),
   saveLayout: (project: string, layout: LayoutEntry[]) => request<{ saved: boolean }>('PUT', '/api/endeavors/layout', { project, layout }),
   saveDrafts: (project: string, drafts: DraftEntry[]) => request<{ saved: boolean }>('PUT', '/api/endeavors/drafts', { project, drafts }),
-  /** Sends a draft's first message: creates the root and starts its Dialogue. */
+  /** Sends a draft's first message: creates the root and starts its pipeline's first pipe. */
   createRoot: (project: string, draft: DraftEntry, message: string) => request<{ id: string }>('POST', '/api/endeavors/create', { project, draft, message }),
   endeavor: (project: string, id: string) => request<EndeavorView>('GET', `/api/endeavor?${new URLSearchParams({ project, id })}`),
   /** The approval view of a run waiting for your Accept on this node, or `null`. */
@@ -76,6 +76,8 @@ export const api = {
 
   /** Settings > Agents' figures, from usage.jsonl (chunk 11). */
   usage: () => request<UsageView>('GET', '/api/usage'),
+  /** The latest subscription usage reading a run saw, for Settings > Limits; `null` before any. */
+  subscriptionLimit: () => request<{ limit: SubscriptionLimit | null }>('GET', '/api/usage/limit'),
 
   // Pipes (chunk 11)
   pipes: (project: string) => request<PipeList>('GET', `/api/pipes?${new URLSearchParams({ project })}`),

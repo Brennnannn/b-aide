@@ -4,18 +4,15 @@ import { Button } from '@ui'
 import { useSettingsForm } from './shared'
 import type { SettingsSection } from '../settings-section'
 
-/** The base prompts B-aide ships, by name (`build`, `build.first-message`, ...), read at build time. */
+/** The base prompts B-aide ships, by name (`pipe`, `pipe.first-message`, `legislator`, ...), read at build time. */
 const DEFAULT_PROMPTS: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob('/server/prompts/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>).map(
     ([file, text]) => [file.split('/').pop()!.replace(/\.md$/, ''), text],
   ),
 )
 
-/** Shared prompts first, then each agent's prompt followed by its first message. */
-const PROMPT_NAMES = Object.keys(DEFAULT_PROMPTS).sort((a, b) => {
-  const rank = (name: string) => (name === 'shared' ? 0 : name === 'tools' ? 1 : 2)
-  return rank(a) - rank(b) || a.localeCompare(b)
-})
+/** By name, so each prompt sits beside its variants and its first message. */
+const PROMPT_NAMES = Object.keys(DEFAULT_PROMPTS).sort((a, b) => a.localeCompare(b))
 
 export function PromptsSection() {
   return (

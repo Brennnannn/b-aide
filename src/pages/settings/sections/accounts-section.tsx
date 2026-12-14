@@ -28,7 +28,7 @@ export function useConnections(): Connection[] {
   return [...subscription, ...form.connections]
 }
 
-/** TEMPORARY: B-aide doesn't run sessions yet, so none use any connection. */
+/** TEMPORARY: running sessions aren't counted per connection yet (planning/ui-todo.md, Still samples), so this is always 0. */
 const activeSessionsOn = (_connection: ConnectionId) => 0
 
 export function AccountsSection({ surface }: SettingsSectionProps) {

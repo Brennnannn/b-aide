@@ -7,14 +7,13 @@ import { Endeavor } from '../../components/endeavor/endeavor'
 import { EndeavorMapHeader } from '../../components/endeavor/endeavor-map-header'
 import { OverrideDialog } from '../../components/endeavor/override-dialog'
 import { SendBackDialog } from '../../components/endeavor/send-back-dialog'
-import { RuleSteps } from '../../components/endeavor/procedure'
+import { RuleSteps } from '../../components/endeavor/rule-steps'
 import { SignOffReportView } from '../../components/endeavor/sign-off'
 import { RunFailureView } from '../../components/endeavor/run-states'
 import { Markdown } from '../../components/markdown'
 import { ExplorerNav } from '../../components/nav/explorer-nav'
 import { PaneLayout } from '../../components/pane-layout/pane-layout'
-import { ENDEAVOR_COLORS, PROGRESS_COLORS } from '../../components/status-pill'
-import { rollUpStrips } from '../../components/endeavor/pipeline-strip'
+import { PROGRESS_COLORS, rollUpStrips } from '../../components/endeavor/pipeline-strip'
 import type { TreeMapNode } from '../../components/tree-map/tree-map'
 import type { ActionItem } from '../../components/actions'
 import { api } from '../../lib/api'
@@ -70,7 +69,7 @@ function Turn({ turn }: { turn: DialogueTurn }) {
 
 /**
  * The card's body: what the node is, its Answer, the artifacts of consolidated units started on it
- * (Scope's plan), a link to the card holding a run on it that was started higher up, the approval
+ * (a plan, say), a link to the card holding a run on it that was started higher up, the approval
  * view while a run waits for your Accept, then the conversations of its runs (labelled by pipe
  * when there are several).
  */
@@ -169,9 +168,9 @@ function Body({ view, nodeLink, approval, onStop }: { view: EndeavorView; nodeLi
 }
 
 /**
- * The work pane for one endeavor, read from the project: the full card (its Dialogue while it
- * has one, its Answer once solved) with the stage's actions and the message box, its children as
- * cards, and the tree map of its root.
+ * The work pane for one endeavor, read from the project: the full card (its Answer, artifacts and
+ * runs) with the step's actions and the message box, its children as cards, and the tree map of
+ * its root.
  */
 export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
   const { view, error } = useEndeavor(project, id)
@@ -242,7 +241,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
         navigate(opened.rule ? `${base}/${encodeURIComponent(opened.rule)}` : `${base}/new?change=${opened.id}`)
       }
     })
-  const color = ENDEAVOR_COLORS.idle
+  const color = PROGRESS_COLORS.unreached
   const muted = 'var(--color-text-muted)'
   const pipeName = (pipe: string) => pipeNames[pipe] ?? pipe
   const pipeRun = view.pipeRun
@@ -337,7 +336,7 @@ export function WorkPane({ project, id }: { project: ProjectRef; id: string }) {
     parentId: node.parentId,
     title: node.title,
     link: link(node.id),
-    lineColor: done.get(node.id) ? ENDEAVOR_COLORS.complete : undefined,
+    lineColor: done.get(node.id) ? PROGRESS_COLORS.complete : undefined,
     content: <Endeavor mode="chip" title={node.title} strip={node.strip} pipeLooks={view.pipeLooks} progress={progress.get(node.id)} childCount={childCount(node.id)} />,
   }))
 

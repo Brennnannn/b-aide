@@ -245,7 +245,7 @@ function Checks({ inspection, onRecheck }: { inspection: ProjectInspection; onRe
   )
 }
 
-const SETUP_INFO = "Runs in every worktree B-aide makes, so agents can use the project's tools. Re-runs when a task edits the manifest or lockfile."
+const SETUP_INFO = "Runs in every worktree B-aide makes, so agents can use the project's tools. It runs when the worktree is made, not again later."
 
 /**
  * The setup command once the project is set up (planning/language.md, Setting up a repo). It's

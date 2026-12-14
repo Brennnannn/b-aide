@@ -9,7 +9,7 @@ import { committedSetupCommand } from './setup-project'
 import { readState, updateState, type WorktreeRecord } from './state'
 
 /**
- * **Fork** (planning/language.md, Four git moves): a branch and a worktree off a tip, set up with
+ * **Fork** (planning/language.md, Three git moves): a branch and a worktree off a tip, set up with
  * the setup command, the project's ignored env files and a port of its own. Worktrees live under
  * `~/.b-aide/wt/<project key>/<id>`, short for MAX_PATH.
  */
@@ -44,7 +44,7 @@ async function allocatePort(dir: string): Promise<number> {
   throw new Error('No free port between 5200 and 5999 for a new worktree.')
 }
 
-/** The project folder's env files git ignores, copied into a worktree (planning/language.md, Env files). */
+/** The project folder's env files git ignores, copied into a worktree (planning/language.md, Git: worktrees). */
 export async function copyEnvFiles(dir: string, worktree: string) {
   const ignored = lines(await gitMaybe(dir, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory']))
   for (const file of ignored) {

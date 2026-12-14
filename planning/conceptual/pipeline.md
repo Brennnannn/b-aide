@@ -1,6 +1,6 @@
 # The pipeline: pipes and connectors
 
-Conceptual, started 2026-12-03. Whether B-aide's fixed chain of steps can become one the user defines, and what machinery that takes. Nothing here is decided; it's for working out how viable it is. The fixed chain is described in [agents.md](../agents.md), [language.md](../language.md) and [rules.md](../rules.md).
+Conceptual, started 2026-12-03. How B-aide's fixed chain of steps became one the user defines, and the machinery that takes: the design record, with its reasons. Built in chunks 1–13 of [the build plan](../pipeline-build.md) (2026-12-08 to 2026-12-14), whose Built notes say where the code differs. The design as it stands is in [agents.md](../agents.md), [language.md](../language.md) and [rules.md](../rules.md); where they differ, this doc wins.
 
 **While it's being built** (decided 2026-12-08, your call): the build is deep development, and nothing depends on the app working in between. A chunk of [the build plan](../pipeline-build.md) may break something another chunk owns (creating a root, say) as long as a later chunk fixes it. Follow the plan rather than patching around the gap.
 
@@ -999,7 +999,7 @@ At `escalateAfter` (your setting in `~/.b-aide/config.json`, 3 by default), code
 
 ### Follow-ups outside this doc
 
-- **Carry the decisions into agents.md, language.md and rules.md** once the pipeline is built for real: the Propagate move and the rule Save's cherry-pick go; rule types and folders go; agent settings move onto pipes.
+- ~~**Carry the decisions into agents.md, language.md and rules.md**~~ Done 2026-12-14 (chunk 13): each was rewritten as the current design.
 
 ### Parked
 

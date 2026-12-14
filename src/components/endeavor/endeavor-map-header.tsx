@@ -1,5 +1,5 @@
 import { Clock } from 'lucide-react'
-import type { Progress } from '../status-pill'
+import type { Progress } from './pipeline-strip'
 
 const percent = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 0 })
 const clock = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit' })

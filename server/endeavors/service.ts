@@ -20,7 +20,6 @@ import {
   endeavorWorktree,
   ENDEAVORS_DIR,
   listRoots,
-  loadTree,
   parseDialogue,
   readLayout,
   readRootFiles,
@@ -52,6 +51,8 @@ const woken = new Set<string>()
 
 /** Everything the project's sidebar shows. */
 export async function projectEndeavors(dir: string): Promise<ProjectEndeavors> {
+  const problem = await completeProblem(dir)
+  if (problem) throw Object.assign(new Error(problem), { status: 409 })
   // Pipes that start automatically and whose wait is met start once B-aide is up, not only after a landing (chunk 8)
   if (!woken.has(dir)) {
     woken.add(dir)
@@ -85,6 +86,24 @@ export async function projectEndeavors(dir: string): Promise<ProjectEndeavors> {
     pipelines: await pipelineRefs(dir),
     libraryPipelines: await libraryPipelinesFor(dir).catch(() => []),
   }
+}
+
+/**
+ * Why a project has no `complete` branch to read, in words for its page, or `null` when it has
+ * one: the folder is gone, isn't a git repository, or the branch doesn't exist or has no commits.
+ */
+async function completeProblem(dir: string): Promise<string | null> {
+  const name = path.basename(dir)
+  if (!existsSync(dir)) return `${name}'s folder is gone (${dir}). Remove it in Settings > Projects, or put it back.`
+  if ((await gitMaybe(dir, ['rev-parse', '--git-dir'])) === null) return `${name} isn't a git repository, so it has no complete branch. Set it up again in Settings > Projects.`
+  let branch: string
+  try {
+    branch = await completeBranch(dir)
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+  if (!(await revParse(dir, branch))) return `No complete branch: ${branch} doesn't exist in ${name} or has no commits. Pick one in Settings > Projects.`
+  return null
 }
 
 function runView(run: LiveRun | undefined, agent?: string): RunView | null {
@@ -249,9 +268,4 @@ export async function createRoot(dir: string, draft: { id?: string; title: strin
   if (draft.id) updateState(dir, (state) => void (state.drafts = state.drafts.filter((d) => d.id !== draft.id)))
   emit({ type: 'project', project: dir })
   return root
-}
-
-/** The tree with its parse problems, for code that changes it. */
-export async function treeFor(dir: string, root: string) {
-  return loadTree(dir, root)
 }

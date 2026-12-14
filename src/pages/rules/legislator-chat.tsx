@@ -6,6 +6,7 @@ import { Actions } from '../../components/actions'
 import { MessageInput } from '../../components/endeavor/endeavor'
 import { RunFailureView } from '../../components/endeavor/run-states'
 import type { LegislatorTurn } from '../../../shared/api-types'
+import { Markdown } from '../../components/markdown'
 import { RULE_FIELDS } from '../../../shared/rule-draft'
 
 /** A turn either agent's chat shows: the legislator's (`LegislatorTurn`) or the plumber's (`PlumberTurn`). */
@@ -128,7 +129,7 @@ function Turn({ turn, agent }: { turn: ChatTurn; agent: ChatAgent }) {
     <div className="flex flex-col gap-1">
       {turn.kind === 'you' && <FieldsLine icon={Pencil} label="You edited" fields={turn.youEdited} labels={agent.fields} />}
       <div className="text-sm font-semibold">{turn.kind === 'you' ? 'You' : agent.name}</div>
-      <div className="text-sm whitespace-pre-wrap">{turn.text}</div>
+      {turn.kind === 'you' ? <div className="text-sm whitespace-pre-wrap">{turn.text}</div> : <Markdown text={turn.text} />}
       {(turn.kind === 'legislator' || turn.kind === 'plumber') && <FieldsLine icon={FileDiff} label="Changed" fields={turn.changed} labels={agent.fields} />}
     </div>
   )

@@ -123,7 +123,7 @@ export const threshold = () => Math.max(1, Number.parseInt(readSettings().escala
 /**
  * Counts one failure per failed rule (each time a failure is handed back to the agent), and
  * returns the rules at or past the threshold: they ask you, now and on every later failure
- * (planning/rules.md, Escalation threshold). The count runs until this pipe's approval of the
+ * (planning/rules.md, When a check keeps failing). The count runs until this pipe's approval of the
  * unit lands.
  */
 export function countFailures(dir: string, key: string, failures: RuleFailure[]): { rule: string; count: number }[] {

@@ -1,316 +1,153 @@
 # B-aide rules
 
-Draft, 2026-11-10; rule types revised 2026-11-17; edit rules removed 2026-11-27. Rules are how a project tells B-aide's agents how to design, plan and build, and what to check. Terms are defined in [language.md](language.md); agents in [agents.md](agents.md).
+How B-aide checks and guides its agents. Rewritten 2026-12-14, after the pipeline was built, as the design as it stands; the reasons behind each choice are in [conceptual/pipeline.md](conceptual/pipeline.md) (it wins where they differ) and the build notes in [pipeline-build.md](pipeline-build.md). The old design (five rule types tied to the fixed chain's steps, review sessions, publish rules) is in git history before chunk 13. Terms are in [language.md](language.md).
 
 ## The principle: compute what can be computed
 
-Most of the value of rules is in deciding, for each concern, **what code can check and what needs an agent's judgment**:
+Natural-language instructions are probabilistic. An agent told "use only the design tokens" will mostly comply, and sometimes won't. When a rule *can* be checked by code, check it by code:
 
-| | Mechanical (code) | Agent (judgment) |
-|---|---|---|
-| Good for | Anything precise and checkable from text, syntax trees or command output: types, tests, lint, "colors come from theme tokens", "every migration has a down step" | Intent and quality: does the change do what the Answer says, is the UI right, is the code clear |
-| Cost | ~0 tokens; seconds | Startup context plus everything it reads; minutes |
-| Reliability | Same answer every time | Can miss things or judge inconsistently |
+- A type error is a compiler's job, not a model's.
+- "Use only these colours" is a lint rule.
+- "Every node is reached" is a check on the tree.
 
-In order of preference:
+Rules exist for what can't be computed: judgment, taste, a project's conventions. Even then, give the agent the facts it needs (inject the token list) rather than asking it to go and find them.
 
-1. **Code checks it.** A script decides pass or fail.
-2. **Code narrows, an agent judges.** A script finds the candidates (lines using raw colors, endpoints without auth checks) and the agent rule judges only those, instead of exploring the whole change.
-3. **An agent judges from scratch.** Only for what can't be narrowed.
+Each check sits as early as it can catch the problem: a mechanical rule at the exit of the pipe whose work it checks catches it before anything is built on top.
 
-And over time, push concerns up this list: when an agent rule keeps finding the same kind of problem, that's a sign it can become a script (see [Improving rules](#improving-rules)).
+## Two kinds of rule
 
-## Five types of rule
+Decided 2026-12-03. A rule is **agentic** or **mechanical**, and the file's shape says which. **Any pipe can have either kind**; nothing ties a rule to a step.
 
-Each type is named after its step, and the agent that runs the step shares the name (the Dialogue step and Dialogue session read Dialogue rules). **Each type belongs to exactly one agent or step**, so where a rule applies follows from its folder alone: no agent or setting decides it.
-
-| Type | Read or run by | When | Holds |
-|---|---|---|---|
-| [Dialogue](#dialogue-rules) | Dialogue sessions | While you design an endeavor together | How this project likes designs worked out |
-| [Scoping](#scoping-rules) | Scoping session | Once per build, with the whole endeavor in view | What already exists and where to find it; how work is split |
-| [Build](#build-rules) | Build session | Injected at the head of its instructions | How code is written here |
-| [Review](#review-rules) | `submit`, then the review session | At `submit` (commands and agent rules), merge and sign-off (commands) | Whether the result holds up: mechanical checks and judgment |
-| [Publish](#publish-rules) | Code (no agent) | After sign-off, the one rule the root endeavor's kind names | How the project ships: a procedure of commands and pauses |
-
-Dialogue, scoping and build rules are **guidance**: an agent reads them and follows them at its discretion. Review rules are **checks**: they run, and they decide. **What must happen can't be guidance**, so anything required belongs in a review rule. Publish rules are neither: they're **procedures**, commands code runs in order (decided 2026-11-19).
-
-**No edit rules** (decided 2026-11-27). There used to be a sixth type: fast commands a hook ran after each matching edit in a build session, and again at `submit`. From `submit` on they behaved exactly like review commands with `paths`; the only thing of their own was the hook, which made them the one type that ran inside another step rather than being a step. They became review commands. A build session that wants early feedback runs the project's commands itself in Bash, as a build rule may suggest; only the run code makes at `submit` counts either way.
-
-## Layout
-
-Rules live in the repo, versioned with the code. Each rule is a standard skill folder: a `SKILL.md` with frontmatter, plus any scripts or examples it needs.
-
-```
-b-aide/
-  endeavors/
-  rules/
-    dialogue/
-      ui-design/
-        SKILL.md
-    scoping/
-      ui-reuse/
-        SKILL.md
-    build/
-      ui/
-        SKILL.md
-        list-tokens.mjs
-    review/
-      color-tokens/
-        SKILL.md
-        check.mjs
-      typecheck/
-        SKILL.md
-      ui-check/
-        SKILL.md
-        flag.mjs
-    publish/
-      feature/
-        SKILL.md
-```
-
-Being skills, the same rules also work as ordinary skills in your own Claude Code sessions.
-
-**How many rules is up to you.** Dialogue and scoping rules are all injected, and every injected rule costs context on every call; review commands all run at every matching `submit`. B-aide doesn't limit them. If sessions get slow or expensive, remove or shorten rules.
-
-**Personal rules** live in `~/.b-aide/rules/<type>/` (same folders, same format) and apply to every project. B-aide reads both locations; when a personal rule and a project rule of the same type share a name, the project's wins. Personal rules aren't in the repo, so anyone else on the project doesn't get them; to keep history honest, each verdict records the rule's source (`project` or `personal`). The UI shows where a personal rule is shadowed by a project rule of the same name, so a collision is never silent. **The folder is a local git repo of its own** (decided 2026-11-19), created the first time you make a personal rule: nothing goes to a remote, but the legislator handles personal rules exactly like project rules (a branch, a worktree, and Accept fast-forwarding it), and your own rules get history.
-
-**Your working style is a personal rule.** There's no separate editable base prompt: each agent's instructions are B-aide's fixed layer (code) followed by its rules, and how you like to work goes in a personal rule of that step's type, e.g. `~/.b-aide/rules/dialogue/my-style/`. Only Dialogue and scoping take a style; build sessions follow build rules once you press Build plan, and review is checks, not style.
-
-## Injected, not invoked
-
-Dialogue, scoping, build and agent review rules all reach their agent the same way:
-
-- **Injected:** B-aide puts the rule's full text into the agent's instructions (after its fixed text, in the file passed with `--system-prompt-file`; see [agents.md](agents.md#configuring-any-agent)), rather than loading it as a skill. A skill's body only loads if the model decides to invoke it, and models sometimes don't; injected text is always in context, and cached.
-- **Embedded commands:** a skill can contain `` !`command` ``, which Claude Code runs when the skill loads, pasting the output in. Injection bypasses that, so **B-aide runs those commands itself** when it starts the agent and injects their output. The agent gets current facts (the token list, the database schema) without having to fetch them.
-
-## Tools
-
-Decided 2026-11-18. A session gets tools (things it calls while it works, like a browser or a database) only through its rules. Any rule an agent reads (Dialogue, scoping, build, agent review) can declare them:
-
-```markdown
----
-name: ui
-description: Building or changing React pages and components, and checking them in a browser.
-paths: ["src/**/*.tsx"]
-tools: [playwright]
----
-The dev server's port is in `$PORT`. Check each changed page at 375px and 1280px wide. ...
-```
-
-- **What `tools:` names:** MCP servers from the project's `.mcp.json` (Claude Code's standard file at the repo root, the one your own sessions load), and Claude Code's built-in tools by name (`WebFetch`, `WebSearch`). A personal rule may also name one of your user-scope servers (the ones you add with `claude mcp add --scope user`): code reads its definition from the `mcpServers` key of Claude Code's own config, `~/.claude.json`, which has the same shape as `.mcp.json` (decided 2026-11-19). It has to: every agent runs with `--strict-mcp-config`, which loads only the servers in the run's `mcp.json`, because Claude Code would otherwise load all of your servers and claude.ai connectors in every session. The project's `.mcp.json` wins on a name clash. The format is Claude Code's and undocumented, so if code can't read it, the step check says so; a file of B-aide's own (`~/.b-aide/mcp.json`) is the fallback if that format ever changes. B-aide keeps no list of its own: the repo already says what servers it has and how to start them.
-- **A session loads the union of its rules' tools.** For a build session, the rules in its task; for a review session, its selected agent rules (`ui-check` needs the browser); for Dialogue and scoping, all of theirs, since they're all injected. Code copies each named server's definition from `.mcp.json` into the run's MCP config (with B-aide's own server, under `--strict-mcp-config`), adds `mcp__<server>__*` to `--allowedTools` so a headless run never waits on a prompt, and adds built-in names to `--tools`.
-- **Rules, not a catalog, because a server has no description.** `.mcp.json` says how to start a server, not when a task needs it. The rule says when (its description) and how to use it here (its body); the server's own tool descriptions say what each tool takes. A project that wants builds to use a browser writes one short build rule for it.
-- **A skill's tools.** A skill chosen as a build rule brings the servers its own `allowed-tools` names (Claude Code's field; `mcp__playwright__browser_navigate` can only mean the `playwright` server), plus any `tools:` key added to its frontmatter. A skill that already pre-approves a server's tools needs no edit.
-- **Checked before a step starts.** A rule naming a server that isn't in `.mcp.json` (or your user scope, for a personal rule), or a built-in that doesn't exist, keeps that step from starting, and the UI names the rule and the tool. For build rules that means Plan build isn't available, since the scoping session couldn't fix it.
-- **Plugins aren't loaded.** `--plugin-dir` would bring a plugin's hooks and subagents along with its servers and skills. Put a plugin's server in `.mcp.json`; use its skills as rules.
-- **Secrets** stay as `${VAR}` in `.mcp.json`; the session's environment carries the values from the project's `.env` (see [agents.md](agents.md#launch-to-verify)).
-
-## Dialogue rules
-
-How this project likes designs worked out. **B-aide injects every Dialogue rule into every Dialogue session; nothing selects them.**
-
-```markdown
----
-name: ui-design
-description: Designing anything with a user interface.
----
-When an endeavor has UI, settle the layout at phone width as well as desktop
-before writing the Answer. Name the existing @ui components it will use.
-```
-
-- **Typical content:** questions every design should answer, what a good Answer contains here, conventions for splitting an endeavor into Sections, constraints that always apply (accessibility, supported platforms).
-- **Not for how to write code.** That's a build rule. Dialogue shapes the decision, not the implementation.
-- **Design Dialogues only.** A task's Dialogue (see [When review fails](#when-review-fails)) is about fixing code, not designing, so it doesn't get Dialogue rules.
-- **Few and short.** A Dialogue has no file list to select by, so every Dialogue rule is in every Dialogue session's context.
-
-## Scoping rules
-
-Where to look before deciding how to build. **B-aide injects every scoping rule into the scoping session; nothing selects them.** The scoping session acts on what they point to and writes the result into each task's **Reuse** field, so the build session gets the findings, not the search.
-
-```markdown
----
-name: ui-reuse
-description: Finding existing UI components to reuse.
----
-Before planning UI work, read the summary file for each `packages/ui/` folder relevant
-to the task and list the components the task should reuse, with their paths.
-
-!`node scripts/ui-summaries.mjs`
-```
-
-- **Nothing to select by.** The scoping session can't know a task's files before it plans, so scoping rules should stay few and short.
-- **Typical content:** indexes and summaries to consult, where shared helpers live, how the project likes work split into tasks.
-- **Not for how to write code.** That's a build rule, which the scoping session only chooses.
-
-## Build rules
-
-Guidance for building. **The scoping session chooses them (code adds those whose `paths` match a task's `files`); B-aide injects them into the build session.**
-
-```markdown
----
-name: ui
-description: Building or changing React pages and components. Covers layout, @ui components, theming, and checking the result in a browser.
-paths: ["src/**/*.tsx"]
----
-Use theme tokens from `src/index.css`, never raw colors. ...
-
-Current tokens:
-!`node b-aide/rules/build/ui/list-tokens.mjs`
-```
-
-- **Choosing:** the scoping session reads only the frontmatter of every build rule. `description` says when the rule applies; `paths` says which files it concerns, and code adds a rule automatically when its `paths` match a task's `files`. The chosen rules go in each task's entry in `<id>.build.md`, next to the tools that task needs.
-- **Tools:** a build rule can declare `tools:` (see [Tools](#tools)); choosing the rule brings them into the build session. The scoping session chooses rules, never tools directly.
-- **Skills are offered too** (decided 2026-11-18). Code lists the repo's skills (`.claude/skills/*/SKILL.md`, Claude Code's project skills folder) and your personal ones (`~/.claude/skills/`) next to the build rules, by name and description, and the scoping session can choose them for a task like any build rule. A chosen skill is injected like a build rule (not loaded as a Claude Code skill, which the model might not invoke), with one line saying where its folder is so its relative paths still work. Skills have no `paths`, so one is never added automatically: a "deploy to staging" skill is simply never chosen. On a name clash, a build rule (project, then personal) wins over a skill (repo, then personal): the rule is the version written for B-aide. **Skills reach build sessions only**, as the scoping session chooses: no other agent has one choosing guidance by description, and an agent review rule owes a verdict, so which ones run must be deliberate, not every skill in the repo. A project that wants a skill's text in another step writes a rule of that type that embeds it (`` !`cat .claude/skills/code-review/SKILL.md` ``), with no new mechanism.
-- **Pure guidance.** An instruction like "run tsc after editing" is followed at the model's discretion. Anything required becomes a review rule.
-
-## Review rules
-
-Checks a change must pass before it merges, run in the task's worktree (see [agents.md](agents.md#review-where-a-task-is-checked)). **Code decides which run; no model is involved in that choice.**
+- **Agentic:** guidance an agent reads. Its body is injected into the system text of every agent pipe it's attached to.
+- **Mechanical:** steps code runs, with no tokens. At an agent pipe's exit (when the agent offers approval) or as the whole work of a mechanical pipe.
 
 ```markdown
 ---
 name: typecheck
-description: The project typechecks.
-run: pnpm tsc --noEmit
+description: The project type-checks.
+steps:
+  - run: pnpm check-types
+paths: ["**/*.ts", "**/*.tsx"]
 ---
 ```
 
 ```markdown
 ---
-name: color-tokens
-description: Colors in changed UI code come from theme tokens, and the theme doesn't redefine Tailwind defaults.
-run: node b-aide/rules/review/color-tokens/check.mjs
-paths: ["src/**/*.tsx", "src/**/*.css"]
+name: plain-words
+description: Write for someone outside the project.
 ---
+Say what a thing does before naming it. ...
 ```
 
-```markdown
----
-name: ui-check
-description: Changed pages render and behave correctly.
-paths: ["src/**/*.tsx"]
----
-Start the dev server on `$PORT` and open each changed page. ...
+- **`steps:`** makes a rule mechanical: a list of `run:` (a command under the [command contract](#command-contract)) and `confirm:` (text that pauses for your **Continue**, or **Abort**). A mechanical rule has no body.
+- **`paths:`** (mechanical only): globs, relative to the repo. A rule with none always runs; one with some runs only when the change touches a match.
+- **`tools:`** (agentic only): MCP servers and built-in tools the rule needs (see [Tools](#tools)).
+- Steps longer than one line are saved as YAML `|` block text.
 
-Lines flagged for review:
-!`node b-aide/rules/review/ui-check/flag.mjs`
+## Layout
+
+```
+b-aide/rules/
+  typecheck/SKILL.md
+  plain-words/SKILL.md
+  build-check/
+    SKILL.md
+    check.mjs        a script a step runs, beside the rule
 ```
 
-- **A review command** (it has `run`) runs a program and reads its exit code: a per-file check over `B_AIDE_CHANGED_FILES` (raw colors), or a whole-project one (typecheck, the test suite). **An agent review rule** (no `run`) is instructions, its body, that the review session carries out. **Code tells them apart by `run`** (decided 2026-11-19; was a `kind: command | agent` field, dropped because "kind" also names a publish rule's kind of change, and because code can work it out).
-- **Your own code is a command.** Any script works, as long as it follows the [command contract](#command-contract). Put it in the rule's folder, so it's versioned with the rule.
-- **Selection, by code:** on `submit`, code lists the files the task changed (its commit against the endeavor branch's tip it was applied on), then selects every review rule with no `paths` plus every one whose `paths` match a changed file. A UI check runs whenever pages change, even if the scoping session didn't foresee UI work.
-- **Order:** review commands first, those with `paths` before those without (a per-file check is usually quicker than a whole-project one, and its failure is more specific), then agent review rules only once every command has passed: a review session shouldn't spend tokens judging code that doesn't typecheck. Every command runs even after one fails, so the build session gets every failure in one result.
-- **No time limit; a Stop button** (decided 2026-11-19). Like `try_rule`, a review command runs as long as it takes. The UI shows each running check with its elapsed time and a Stop control; stopping counts as that rule failing, with the output so far and `Stopped by the user after 14m03s.` A hang is a bug in the rule or the environment, so it goes to you rather than to a number we'd have to guess.
+- **Flat:** one folder per rule under `b-aide/rules/`, named for the rule. Names are slugs, unique in their scope.
+- **Each folder is a Claude Code skill** (`SKILL.md` with `name` and `description`), so a rule can also be used as a skill in your own sessions; `paths:` there means what it means to Claude Code.
+- **Read from `complete`'s tip**, never from an endeavor branch: rules aren't part of an endeavor's work, and Sign-off refuses an endeavor whose own diff touches `b-aide/rules/`. A rule change reaches every root at once, with nothing copied onto endeavor branches (Propagate is gone).
+- **Your rules** live in `~/.b-aide/rules/`, your library (see [language.md](language.md#where-files-live)). They do two jobs: the rules your library's pipes carry, copied into a project with the pipe; and personal rules you tick on a project's pipe without copying them (kept in `~/.b-aide/attachments.json`, keyed by the project's first commit, so every clone shares them). Your attached rules apply only on your machine.
 
-### How agent rules are enforced
+## Attaching
 
-- Code starts a fresh **review session** in the task's worktree whose whole task is the selected agent review rules, each one injected (see [Injected, not invoked](#injected-not-invoked)).
-- The review session must return a **verdict per rule, by name**, through B-aide's MCP server: `verdict(rule, pass, problems?, suggest_rule?)`, with each problem as `{file, line?, what, fix}` (see [agents.md](agents.md#review-session-verdict)).
-- Code checks it received a verdict for every rule it assigned. If any are missing, code resumes the session once to ask for them; **a verdict still missing counts as a failure**, so a skipped rule is caught rather than silently passed.
-- Agent rules run on each task's change only, not at sign-off (decided 2026-11-19).
-- Starting one review session per agent rule would focus each one further at a higher cost; start with one review session and per-rule verdicts.
+**A rule applies where a pipe lists it.** A project pipe's `pipe.md` has `rules:`, the project rules ticked on its page; your rules ticked there go in `attachments.json` instead. Both wait for the page's Save.
+
+- **The pipe's page** is where you attach: two lists of ticks, Project and Yours. A rule's page shows which pipes list it, read-only, and the Rules tab lists **Unattached** rules apart.
+- **Sign-off** takes rules as any pipe does, on its own page.
+- **An agent pipe** gets its agentic rules injected, sorted by name, after its prompt; its mechanical rules run at its exit.
+- **A mechanical pipe** runs its mechanical rules as its work. Agentic rules on it do nothing.
+
+## Injected, not invoked
+
+An agentic rule reaches its agent as text in the system prompt (the file passed with `--system-prompt-file`; see [agents.md](agents.md#launching-any-agent)), as `<rule name="…">` blocks, rather than as a skill. A skill's body only loads if the model decides to invoke it, and models sometimes don't; injected text is always in context, and cached.
+
+- **Embedded commands:** a skill can contain `` !`command` ``, which Claude Code runs when the skill loads. Injection bypasses that, so **B-aide runs those commands itself** in the run's worktree when it builds the system text, and injects their output. The agent gets current facts (the token list, the database schema) without fetching them.
+- **Read at each fresh start.** A resumed session keeps the system text it started with; the next fresh start gets the rules as they are on `complete` then.
+
+## Tools
+
+An agentic rule can name what it needs in `tools:`: MCP servers from the project's `.mcp.json` (your user-scope servers, from `~/.claude.json`, for your rules), and Claude Code's built-in tools by name (`WebFetch`, `WebSearch`). The rule says when a server helps and how to use it here; `.mcp.json` only says how to start it.
+
+**Not built:** loading a rule's servers into the session. Today every agent pipe's run gets B-aide's MCP server alone (under `--strict-mcp-config`) and the built-in tools its pipe lists; a rule's `tools:` is saved and shown on the form, and nothing more. The design is that a session loads the union of its rules' tools, copied from `.mcp.json` into the run's MCP config with `mcp__<server>__*` added to `--allowedTools`, secrets left as `${VAR}` for the session's environment (from the project's `.env`). Plugins aren't loaded: put a plugin's server in `.mcp.json` and use its skills as rules.
+
+A pipe's own built-in tools are the plumber's (its `tools:` in `pipe.md`); what a rule brings is the legislator's.
+
+## Mechanical rules
+
+### When they run
+
+- **At an agent pipe's exit:** when the agent calls `offer_approval`, code commits its work, merges in the endeavor tip, then runs every mechanical rule on the pipe whose `paths:` the change matches. Failures go back to the agent as the call's result; it fixes them and offers again.
+- **On a mechanical pipe:** its rules are its work. A failure stops it and comes to you.
+- **A `confirm` step** pauses wherever it is (an exit, or a mechanical pipe) for your Continue or Abort. At an agent pipe's exit, Abort fails the rule, with your abort as its failure.
+- **Sign-off** runs its rules in its own worktree, on the endeavor merged with `complete`, while preparing.
+- **Overridden rules** count as passed and don't run.
 
 ### Command contract
 
-What B-aide gives a command (a review command or a publish rule's `run` step), and what it expects back:
+What B-aide gives a `run:` step, and what it expects back:
 
 | | |
 |---|---|
-| Shell | `sh -c "<run>"` (decided 2026-11-19), so `&&`, pipes and `$VAR` work the same on every machine; on Windows, the `sh` that comes with Git for Windows |
-| Working directory | The task worktree, at `submit` and at merge, at the commit under test. At sign-off, the sign-off worktree, clean, at the merged commit. For a publish step, the publish worktree at the procedure's start commit (see [Publish rules](#publish-rules)) |
-| `B_AIDE_BASE` | The commit the task branched from, so a script can diff against it. For a publish step, `complete` just before the sign-off merge; from Publish, the start commit of the last finished procedure, so the range is what hasn't shipped |
-| `B_AIDE_CHANGED_FILES` | Changed file paths, one per line, so a script can examine only what changed. For a publish step, every file changed from `B_AIDE_BASE` to the start commit |
-| `B_AIDE_NODES` | The node IDs the task builds. For a publish step, every node the endeavor built; from Publish, every node of the endeavors it ships |
+| Shell | `sh -c "<run>"`, so `&&`, pipes and `$VAR` work the same on every machine; on Windows, the `sh` that comes with Git for Windows |
+| Working directory | The unit's worktree, at the commit under test. For Sign-off, its own worktree. For a pipe after Sign-off, a worktree detached at `complete` |
+| `B_AIDE_BASE` | The commit the unit's work started from, so a script can diff against it |
+| `B_AIDE_CHANGED_FILES` | Changed file paths since `B_AIDE_BASE`, one per line |
+| `B_AIDE_NODES` | The node IDs the unit covers, one per line |
+| `B_AIDE_UNIT` | The unit's ID: a node ID, or `<top>@<pipe>` |
+| `B_AIDE_PIPE` | The pipe's ID |
+| `B_AIDE_ARTIFACT` | The file holding the unit's work, repo-relative: the node's file, or `<top>.<pipe>.md` for a consolidated unit. Absent where there's none |
+| `PORT` | The worktree's own port |
 | Exit code | `0` passes; anything else fails |
-| Output | Shown to the build session on failure, trimmed to about 40 lines with the full output's path (for a publish step, to you). Keep it actionable: file, line, what's wrong, what to do instead |
+| Output | On failure, about the last 40 lines, with the full output's path. Keep it actionable: file, line, what's wrong, what to do instead |
 
-Commands can use the project's tools (Tailwind's config, the TypeScript compiler API, linters): every worktree gets the project's [setup command](language.md#worktree-setup) when it's created.
+Steps have no time limit. A running step shows its elapsed time with **Stop**; Stop, and B-aide itself stopping mid-step, kill the step's whole process tree (`taskkill /T /F` on Windows). An interrupted step counts as stopped, never retried by itself, since it might push or deploy twice.
 
-## Publish rules
+Commands can use the project's own tools (its linter, type checker, test runner): every worktree gets the project's setup command when it's made (see [language.md](language.md#git)).
 
-Decided 2026-11-19 (design in [agents.md](agents.md#publish)). How the project ships. **One rule is one procedure, one kind of change**; you pick the kind when you create a root endeavor, from the rules' descriptions, and code runs that rule's steps straight after sign-off (decided 2026-12-03: publish is the endeavor's, one flow with Sign off; no Ship later, no project Publish control). No agent reads them.
+**Credentials:** every step runs as your own process, so `git push` and `gh` use your credential helper and login. No agent runs a step or sees a credential.
 
-```markdown
----
-name: feature
-description: A new feature, shipped through dev to prod.
-steps:
-  - run: git push origin HEAD:dev
-  - run: gh pr create --base prod --head dev --title "$B_AIDE_TITLE" --body "$B_AIDE_SUMMARY"
-  - confirm: Get the PR approved and merged.
-  - run: ./scripts/wait-for-propagation.sh
-  - run: git fetch origin && git merge --no-ff origin/prod
----
-```
+**Publishing** is no longer a rule type: a pipe after Sign-off (a mechanical Publish pipe whose rules push, open a pull request, wait for a deploy) does it, on `complete`. A rule that waits for you before shipping starts with `confirm: Ship now?`.
 
-- **Every procedure starts from an approved commit** (decided 2026-11-19). Steps run in a publish worktree checked out at the procedure's start commit (the sign-off commit, or `complete`'s tip when an aborted root is published again), and HEAD stays there unless a step moves it. So a rule reads: "HEAD is what was approved; carry it out to the remotes." Remote branches (`dev`, `prod` above) are the project's destinations, named in its steps; B-aide knows none of them, so none can be the starting point. Nothing signed off after you pressed slips into this procedure. Where the worktree comes from, and what happens when a step commits (the last step above), is in [agents.md](agents.md#publish).
-- **`run`** is a command under the [command contract](#command-contract): exit 0 continues, anything else stops the procedure with its output, and you choose Retry step, Skip step or Abort. No time limit; a Stop control. A step that waits (CI, a deploy propagating) is a slow `run`.
-- **`confirm`** pauses with its text until you press Continue: for what a person does elsewhere. To sign off now and ship later, start the rule with a `confirm` step ("Ship now?").
-- **The procedure is the project's.** What each kind does is written here, not designed into B-aide.
-- **A step's environment** (decided 2026-11-19): the [command contract](#command-contract), with its publish meanings, plus:
+## When a check keeps failing
 
-  | | |
-  |---|---|
-  | `B_AIDE_START` | The start commit, where HEAD starts: the sign-off merge, or `complete`'s tip from Publish (was `B_AIDE_SIGNOFF`) |
-  | `B_AIDE_ENDEAVOR` | The root endeavor's ID; empty when Publish started it |
-  | `B_AIDE_TITLE`, `B_AIDE_SUMMARY` | The root's title and summary (the explanation's first sentence), copied by code. From Publish: the titles of what it ships (signed off, not yet shipped), joined with commas, and one per line |
-  | `B_AIDE_COMPLETE` | `complete`'s branch name, which may be `main` |
-  | `PORT` | The publish worktree's own port, for a step that starts the app (a smoke test) |
+**Escalation threshold.** Each rule's failures are counted per pipe and unit: every time a failure is handed back to the agent counts one, and the count runs until that pipe's approval of the unit lands. At `escalateAfter` (Settings > General, default 3), and on every failure after, the run stops asking the agent to fix and asks you: the agent writes you a turn saying what keeps failing, what it tried and what it needs, and the card shows the failures.
 
-  Your own environment passes through: your credential helper, `gh` login and SSH agent. The project's `.env` is a file in the worktree, not exported, as for every command.
-- **Scaffolded default** (decided 2026-11-19): one rule, `feature`, with the remote branch written in by scaffolding. If `complete` tracks a remote branch (say `origin/main`), it has one step, `run: git push origin HEAD:main`; with no remote, it has no steps. No `confirm`: the sign-off page lists the steps before you press.
-- **Runs as you,** so git and `gh` use your own credentials. Never tried by the legislator: a trial would push.
-- **A procedure uses its rule as of its start commit** (decided 2026-11-19). Rules are versioned with the code and the procedure starts at that commit, so code reads the steps there once; a change you accept later applies to later procedures, and a paused procedure's steps never shift under it. Same principle as review reading rules from the commit under test.
-- **Project only** (decided 2026-11-19): everyone who signs off uses the project's kinds, so there are no personal publish rules. A kind a root endeavor still names can't be deleted; change those roots' kind first (see [agents.md](agents.md#what-only-you-decide)).
+Your answers on an escalated card:
 
-## When rules run
+- **Reply:** guidance; the agent carries on, the count unchanged.
+- **Override** the rule: you name it and a reason. It counts as passed for this pipe on this unit, recorded as `B-aide-Override: <rule> (<reason>)` on the approval.
+- **Change <rule>:** opens the rule's page with the case, the run waiting; the legislator works with you ([below](#changing-rules)). Save resets that rule's count and resumes the agent.
+- **Change <pipe> pipe:** opens the plumber on the pipe (on rule escalations, not on Sign-off); Save restarts the run fresh, its work kept.
 
-| Event | What runs |
-|---|---|
-| Dialogue session starts | Dialogue rules, injected |
-| Scoping session starts | Scoping rules, injected |
-| Build session starts | Its chosen build rules, injected |
-| `submit` (task → endeavor branch) | **Every selected review rule.** This is where code stops being built and has to work, because other tasks build on the endeavor branch. |
-| Merge (task → endeavor branch, at the advance) | If the branch moved since `submit`: the task's review commands again, on the re-applied commit |
-| Sign-off (endeavor → `complete`) | Every review command again, on the merged result in the sign-off worktree, before you approve. Not agent rules |
-| Publish | After sign-off: the steps of the publish rule the root endeavor's kind names |
+**Concerns** are counted the same way: repeated concerns between the same pipes on the same unit reach the threshold and ask you.
 
-## When review fails
+**Sign-off:** a check failing while it prepares becomes a fix thrown at the pipe right before it, which judges and fixes it like any concern; the fixes share one count per rule. At `escalateAfter` no fix is thrown: Sign-off waits on you, with **Override** (recorded on the sign-off commit) and **Decline** (send it back to a pipe you pick). See [pipeline.md](conceptual/pipeline.md#sign-off-and-publish).
 
-1. **Fix loop (automatic).** A failed rule's output or the review session's notes go back to the same build session, resumed with its context. It fixes the problem and submits again. Most failures end here.
-2. **The Answer is wrong.** If the review session or the build session concludes the Answer itself is wrong, it calls `reopen` and the problem goes to a Dialogue on the design node.
-3. **Escalation.** When the loop isn't converging (a rule reaches the [escalation threshold](#escalation-threshold), or the build session says it's stuck), B-aide opens a **Dialogue attached to the build task**: `<task-id>.dialogue.md` (task IDs are `<id>.build.<n>`), with the same turns, Findings block, and warm-resume / cold-fresh rules as any Dialogue. The participants are you and the build session itself, resumed, since it knows what it tried. When code escalates, the build session writes the opening turn (what keeps failing, what it tried, what it needs), with every attempt's verdicts and command output appended; see [agents.md](agents.md#build-session-escalation).
+## Changing rules
 
-Typical causes for escalation: the build and review sessions disagree, a rule seems wrong for this case, a flaky test, a broken environment, a conflict the session can't resolve.
+**Only the legislator and you change rules**, and only you make a change take effect (Save). A check is never loosened by the session it checks: an agent pipe can only propose, with `suggest_change`.
 
-| Outcome | What happens |
-|---|---|
-| Guidance | "Do it this way." The build session continues and resubmits. |
-| One-time override | You accept the failure for this change. A control in the task's Dialogue; code records it as a commit trailer: `B-aide-Override: color-tokens (reason)`. **Only you can grant this, never an agent.** |
-| Rule change | The rule is wrong in general. You start the [legislator](agents.md#legislator) from the Dialogue; it changes the rule with you. |
-| Design change | It's a design problem: `reopen` on the node. |
-| Environment fix | The environment or flaky test gets fixed and you say so in the Dialogue; the build session submits its work unchanged. |
-
-**At sign-off**, a failure on the merged result is usually an integration problem no single task owns. B-aide creates a **fix task** on the endeavor branch: an ordinary build session, briefed by code with what's wrong, which goes through the same checks, review and escalation as any task (see [agents.md](agents.md#review-fix-tasks-at-sign-off)).
-
-### Escalation threshold
-
-Decided 2026-11-19. Code's backstop for a loop the build session doesn't notice it's in. It leans early: a look at the code from you costs less than a session spinning.
-
-- **What counts as one failure:** each time a rule's failure is handed back to the task's session to fix: a failure among `submit`'s mechanical checks, a failed verdict in review or a verdict still missing after the one resume, a failure when the checks re-run at merge (the endeavor branch moved), and a check you stopped. A review round that fails several rules counts once against each.
-- **Per rule, per task, a running total.** A pass in between doesn't reset it, so a task that flips between breaking one rule and another still escalates. Code works the count out from the per-rule failure log it already keeps; nothing else stores it, and the session is never told it.
-- **Escalates when the count reaches `escalateAfter`, and on every failure of that rule after** (decided 2026-11-19; no reset). The count keeps rising after an escalation, so once a rule has escalated, each further failure of it goes back to you: code brings the session back to write a turn in the task's Dialogue, which stays open until the task merges, and the task waits for your reply. Neither your guidance nor a change to the rule resets it.
-- **An override takes the rule out of counting** for the rest of the task, since it counts as passed from then on.
-- **Fix tasks at sign-off share one count per rule across the endeavor's fix tasks, and a failure while preparing sign-off counts too** (decided 2026-11-19). Otherwise a check that passes in task worktrees but fails in the sign-off worktree (it relies on an ignored, generated file, say) would start a new fix task forever. An overridden failure at preparation starts no fix and doesn't count. When preparation itself reaches the threshold, the next fix task **starts escalated**: code writes the Dialogue's opening turn (the rule, each failure's output, the earlier fix tasks' commits) and no session starts until you reply, since a fresh session has tried nothing to explain.
-- **A setting of B-aide's:** `escalateAfter` in `~/.b-aide/config.json`, one number for every rule and every project (decided 2026-11-19; first placed in the repo's settings, moved with the other tuning settings), **3** to start, tuned from the failure log: how many submits a rule really takes to pass (see [agents.md](agents.md#measuring-and-tuning)).
-
-## Improving rules
-
-- The review session's `verdict` can include `suggest_rule`: a proposed change to a build rule (so the problem isn't built in the first place), or a proposal to turn a recurring agent finding into a review command.
-- B-aide logs failures per rule, so a rule that keeps failing for the same reason is visible.
-- The UI shows suggested rule changes with an accept button; accepting starts the [legislator](agents.md#legislator), which changes the rule with you.
-- `suggest_rule` is part of the `verdict` tool from the start. The UI (decided 2026-12-03): each suggestion sits under its verdict in the task's review log, in the build plan, with Accept and Dismiss; a dismissed one stays, marked declined. The per-rule log's page is still to design (see [ui-todo.md](ui-todo.md)).
+- **The legislator** is a fixed agent outside every pipeline (configured in Settings > Agents). It works with you on a rule's page: the form in two thirds, its conversation in the last third. Opening a rule starts nothing; your first message does. **Both of you edit**: its `write_rule` / `write_rule_file` calls appear on the form, and your own edits go into its next message. One conversation per open change; a second request about the same rule joins it.
+- **Its workspace** is a worktree detached at `complete`'s tip, per open change; the draft is the uncommitted files under `b-aide/rules/<name>/`. It takes `complete` in before every turn and at Save.
+- **Its tools:** `write_rule`, `write_rule_file`, `delete_rule`, `reply`, `breadcrumb`, with `Read`, `Grep`, `Glob`, `WebSearch` and `WebFetch` (to find an existing linter option before writing a script). No `Bash` and **no `try_rule`**: a mechanical rule may act outside B-aide (push, deploy), so it's never run on trial. `write_rule` checks statically instead: `sh -n` syntax, the `$B_AIDE_…` variables named exist, the commands are on this machine (a warning), the fields fit the kind, the files a step names exist. "Trying" a rule means the next real run of a pipe that lists it.
+- **Save** makes one commit on `complete` (or in your library, for your rules): subject `Rule: add|change|delete|rename <name>`, the legislator's last reply as the body, trailers `B-aide-Rule:` and, when a case started it, `B-aide-Prompted-By:`, the legislator's model as co-author. Rename and delete rewrite the `rules:` lists of the pipes that name the rule in the same commit. Refused, the draft kept, if the rule's folder moved on `complete` since the draft began, or your project folder has the same files uncommitted.
+- **Cancel** discards the change; an escalated run gets a line saying so and stays escalated.
+- **Three ways in:** **Change <rule>** on an escalated card; **Accept** on a `suggest_change(kind: rule)` (which opens the rule's page with the suggestion as its first message; **Dismiss** records it declined); and you, on the Rules tab (a project's page, or **Yours**).
+- **Runs in flight:** a midway exit finishes with the steps it started with; the next offer uses the saved rule; an agentic rule is read at each fresh start; nothing restarts except the escalated run.
 
 ## Open
 
-Nothing open. The escalation threshold was settled 2026-11-19 (see [Escalation threshold](#escalation-threshold)).
+- **Loading a rule's `tools:`** into sessions (see [Tools](#tools)).
+- Not yet seen live: Cancel from an escalation, Accept on a rule suggestion, a refused Save, rename and delete with their `rules:` rewrites, Change rule on Sign-off (chunk 9's Built note).

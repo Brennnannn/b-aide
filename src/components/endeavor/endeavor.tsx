@@ -6,27 +6,24 @@ import type { NodeStrip, PipeLooks, RunStats, WaitingFor } from '../../../shared
 import { PipeIcon } from '../pipe-icon'
 import { Actions, type ActionItem } from '../actions'
 import { Circle } from 'lucide-react'
-import { ENDEAVOR_COLORS, PROGRESS_COLORS, StatusPill, describeActivity, type EndeavorActivity, type Progress, activityProgress, activityStyle } from '../status-pill'
-import { currentStep, PipelineStrip, stepText, stripProgress } from './pipeline-strip'
+import { currentStep, PipelineStrip, PROGRESS_COLORS, stepText, stripProgress, type Progress } from './pipeline-strip'
 
 /**
  * How much of an endeavor to show:
  * - `full`: the one being worked on. Header, body, actions, input and run figures.
  * - `card`: one of its children. The header and summary; opens `link` when clicked.
  * - `chip`: a one-line pill for dense views like the tree map. Coloured by its progress, with
- *   the icon of its stage (or node state) beside the title.
+ *   its current pipe's icon beside the title.
  * - `notification`: a card in the notification tray (and its history). Like `card`, but with no
- *   progress border, a breadcrumb line above the title, the stage's icon beside it, and an X that
- *   dismisses it where the status pill would be. Clicking anywhere else opens `link`.
+ *   progress border, a breadcrumb line above the title, the icon of what it waits on you for
+ *   beside it, and an X that dismisses it where the strip would be. Clicking anywhere else opens `link`.
  */
 export type EndeavorMode = 'full' | 'card' | 'chip' | 'notification'
 
 type EndeavorProps = {
   mode: EndeavorMode
   title: string
-  /** Sample data's pill (the notification tray, a new root). A real node gives `strip` instead. */
-  activity?: EndeavorActivity
-  /** A real node's pipeline strip; `null` when its root has no readable pipeline. */
+  /** The node's pipeline strip; `null` when its root has no readable pipeline. Omit for a draft root, which has none yet. */
   strip?: NodeStrip | null
   /** Pipe names by ID, for the strip's hover text. */
   pipeNames?: Record<string, string>
@@ -34,24 +31,21 @@ type EndeavorProps = {
   pipeLooks?: PipeLooks
   /** Notification only, for a real node: what it waits on you for, which picks its icon. */
   waitingFor?: WaitingFor
-  /**
-   * Its progress with its children counted (`rollUpProgress` / `progressWithChildren`), for the
-   * outline. Omit to read it from `activity` alone, which is right for a leaf.
-   */
+  /** Its progress with its children counted (`rollUpStrips`), for the outline. Omit to read it from `strip` alone, which is right for a leaf. */
   progress?: Progress
   /** How many of its children are complete, out of how many (a chip puts it in its hover text). Omit, or total 0, for a leaf. */
   childCount?: { complete: number; total: number }
   /** Full only: where the parent arrow goes; omit for a root endeavor. */
   parent?: { title: string; link: string }
-  /** Full only: what the endeavor is showing now (its file, the Dialogue, the plan, the build...). */
+  /** Full only: what the endeavor is showing now (its answer, its pipe's conversation, an approval...). */
   children?: ReactNode
-  /** Full only: the stage's actions, shown as a slash-separated row above the input. */
+  /** Full only: the step's actions, shown as a slash-separated row above the input. */
   actions?: ActionItem[]
   /** Full only: messages sent while the agent was acting, waiting to go once it finishes. */
   queued?: string[]
   /**
    * Full only: called with the trimmed text. Always allowed; while the agent acts, the caller
-   * queues it. Omit for no message box, where there's no one to write to (a publish procedure).
+   * queues it. Omit for no message box, where there's no one to write to (a mechanical pipe).
    */
   onSend?: (text: string) => void
   placeholder?: string
@@ -59,12 +53,6 @@ type EndeavorProps = {
   sendBlocked?: string
   /** Full only: figures for the agent that's running, shown on a muted line under the input. */
   run?: RunStats
-  /**
-   * Full only: what it has cost so far, this node and everything under it, as a figure in the
-   * header beside the child count. Pressing it calls `onOpen`, which shows the breakdown (by agent
-   * and by task) in the side pane. Omit before anything has run.
-   */
-  cost?: { usd: number; onOpen: () => void }
   /** Card and notification: the first sentence of its explanation, as the parent lists it (a notification says what it's waiting for). */
   summary?: string
   /** Card and notification: where clicking the card goes. (A chip leaves clicking to whatever holds it.) */
@@ -94,34 +82,33 @@ function heroStyle(heroId?: string): CSSProperties {
 }
 
 /**
- * An endeavor at any of three sizes (`mode`), so every view of one reads the same colours and
- * icons. Full and card share the header (title, child count, status pill), the gradient fading
- * from the pill's colour at the top right, and the border showing its progress: yellow while an
- * agent works, green once complete, red otherwise. A chip uses that same progress colour for its
- * outline and fill, and the stage's icon in place of the pill. Only `full` has a body (filling
- * the space and scrolling), the stage's actions, the message input and the running agent's
- * figures; the caller decides what goes in them for each stage.
+ * An endeavor at any of its sizes (`mode`), so every view of one reads the same colours and
+ * icons. Full and card share the header (title, child count, pipeline strip), the gradient fading
+ * from the current pipe's colour at the top right, and the border showing its progress in the
+ * strip's four colours. A chip uses that same progress colour for its outline and fill, and the
+ * current pipe's icon. Only `full` has a body (filling the space and scrolling), the step's
+ * actions, the message input and the running agent's figures; the caller decides what goes in them.
  *
  * @example
  * ```tsx
- * <Endeavor mode="full" title="Refunds" activity={activity} actions={[{ label: 'Finalize', onClick: finalize }]} onSend={send}>
- *   <DialogueTurns turns={turns} />
+ * <Endeavor mode="full" title="Refunds" strip={strip} actions={[{ label: 'Accept', onClick: accept }]} onSend={send}>
+ *   <Conversation turns={turns} />
  * </Endeavor>
- * <Endeavor mode="card" title="Refund emails" activity={childActivity} summary="..." link="/..." />
- * <Endeavor mode="chip" title="Refund emails" activity={childActivity} />
+ * <Endeavor mode="card" title="Refund emails" strip={childStrip} summary="..." link="/..." />
+ * <Endeavor mode="chip" title="Refund emails" strip={childStrip} />
  * ```
  */
 export function Endeavor(props: EndeavorProps) {
-  const { mode, title, activity, strip, pipeNames, pipeLooks, waitingFor, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, cost, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
-  const style = activity ? activityStyle(activity) : waitingFor ? { color: PROGRESS_COLORS['needs-work'], icon: WAIT_ICONS[waitingFor] } : { color: ENDEAVOR_COLORS.idle, icon: Circle }
+  const { mode, title, strip, pipeNames, pipeLooks, waitingFor, progress: givenProgress, childCount, parent, children, actions, queued, onSend, placeholder, sendBlocked, run, summary, link, heroId, breadcrumb, onDismiss, onOpen, time } = props
+  const style = waitingFor ? { color: PROGRESS_COLORS['needs-work'], icon: WAIT_ICONS[waitingFor] } : { color: PROGRESS_COLORS.unreached, icon: Circle }
   // The pipe the current step is on: its colour tints the header, its icon marks a chip; the status colours stay on the step and outline
-  const look = !activity && strip && pipeLooks ? pipeLooks[currentStep(strip)?.segment.pipe ?? ''] : undefined
+  const look = strip && pipeLooks ? pipeLooks[currentStep(strip)?.segment.pipe ?? ''] : undefined
   const pillColor = look?.color ?? style.color
-  const progress = givenProgress ?? (activity ? activityProgress(activity) : stripProgress(strip ?? null))
-  const describeIt = (count?: { complete: number; total: number }) => (activity ? describeActivity(activity, progress, count) : stepText(strip ?? null, pipeNames) || summary || 'Not reached')
+  const progress = givenProgress ?? stripProgress(strip ?? null)
+  const describeIt = () => stepText(strip ?? null, pipeNames) || summary || 'Not reached'
   const progressColor = PROGRESS_COLORS[progress]
 
-  if (mode === 'chip') return <EndeavorChip title={title} icon={style.icon} iconColor={style.color} look={look} description={describeIt(childCount)} progress={progress} />
+  if (mode === 'chip') return <EndeavorChip title={title} icon={style.icon} iconColor={style.color} look={look} description={describeIt()} progress={progress} />
 
   const isActive = mode === 'full'
   const isNotification = mode === 'notification'
@@ -146,18 +133,8 @@ export function Endeavor(props: EndeavorProps) {
         <h2 className={`font-semibold ${isActive ? 'text-lg truncate' : 'text-base break-words'}`}>{title}</h2>
       </div>
       <div className="shrink-0 flex flex-row items-center gap-3">
-        {isActive && cost && (
-          <button
-            type="button"
-            onClick={cost.onOpen}
-            title="Cost so far, with everything under it: by agent and by task"
-            className="rounded-md px-1.5 py-0.5 text-sm tabular-nums text-text-muted hover:bg-hover-1 hover:text-text transition-colors cursor-pointer"
-          >
-            {dollars.format(cost.usd)}
-          </button>
-        )}
         <ChildCount count={childCount} />
-        {activity ? <StatusPill activity={activity} /> : <PipelineStrip strip={strip ?? null} names={pipeNames} />}
+        {strip !== undefined && <PipelineStrip strip={strip} names={pipeNames} />}
       </div>
     </div>
   )
@@ -241,7 +218,7 @@ export function Endeavor(props: EndeavorProps) {
 
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">{children}</div>
 
-      {/* No footer when there's nothing to do or watch (a shipped root) */}
+      {/* No footer when there's nothing to do or watch (a signed-off root) */}
       {Boolean(onSend || run || actions?.length || queued?.length) && (
         <div className="flex flex-col gap-2 px-4 pt-3 pb-2 border-t border-trim">
           {queued && queued.length > 0 && (
@@ -263,8 +240,9 @@ export function Endeavor(props: EndeavorProps) {
 }
 
 /**
- * The chip: outline and a light fill in the progress colour, then the stage's icon in the stage's colour (or the node state's, between stages) and the title. Fills the
- * height of whatever holds it, so a container like the tree map can size it.
+ * The chip: outline and a light fill in the progress colour, then its current pipe's icon in the
+ * pipe's colour and the title. Fills the height of whatever holds it, so a container like the
+ * tree map can size it.
  */
 function EndeavorChip({ title, icon: Icon, iconColor, look, description, progress }: { title: string; icon: typeof Circle; iconColor: string; look?: PipeLooks[string]; description: string; progress: Progress }) {
   const color = PROGRESS_COLORS[progress]

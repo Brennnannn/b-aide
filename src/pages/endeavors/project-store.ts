@@ -22,13 +22,19 @@ type ProjectState = {
   renaming: string | null
 }
 
-type Store = { state: ProjectState; listeners: Set<() => void>; loading: boolean; again: boolean }
+/**
+ * Drafts change here first and are saved behind (after 300ms). `drafts` is the latest local list,
+ * `changed` counts its changes and `saved` how many of those the API has. A load that started
+ * before the last change was saved, or that a change overtook, keeps the local list, so a slow load
+ * (a project's first) can't drop a draft made while it ran.
+ */
+type Store = { state: ProjectState; listeners: Set<() => void>; loading: boolean; again: boolean; drafts: DraftEntry[] | null; changed: number; saved: number }
 const stores = new Map<string, Store>()
 
 function storeFor(dir: string): Store {
   let store = stores.get(dir)
   if (!store) {
-    store = { state: { data: null, error: null, selected: null, renaming: null }, listeners: new Set(), loading: false, again: false }
+    store = { state: { data: null, error: null, selected: null, renaming: null }, listeners: new Set(), loading: false, again: false, drafts: null, changed: 0, saved: 0 }
     stores.set(dir, store)
   }
   return store
@@ -47,7 +53,12 @@ async function load(dir: string) {
   store.loading = true
   store.again = false
   try {
-    set(dir, { data: await api.endeavors(dir), error: null })
+    // The API's drafts are current only if every change was saved before this load began and none came during it
+    const changedAtStart = store.changed
+    const savedAtStart = store.saved === store.changed
+    const data = await api.endeavors(dir)
+    const current = savedAtStart && store.changed === changedAtStart
+    set(dir, { data: !current && store.drafts ? { ...data, drafts: store.drafts } : data, error: null })
   } catch (error) {
     set(dir, { error: error instanceof Error ? error.message : String(error) })
   } finally {
@@ -80,10 +91,22 @@ function commit(dir: string, entries: SidebarEntry[], { layout = true, drafts = 
   set(dir, { data: { ...data, layout: nextLayout, drafts: nextDrafts } })
   if (layout) void api.saveLayout(dir, nextLayout).catch((error: unknown) => set(dir, { error: String(error) }))
   if (drafts) {
+    const store = storeFor(dir)
+    const change = ++store.changed
+    store.drafts = nextDrafts
     clearTimeout(draftTimers.get(dir))
     draftTimers.set(
       dir,
-      setTimeout(() => void api.saveDrafts(dir, nextDrafts).catch(() => {}), 300),
+      setTimeout(
+        () =>
+          void api
+            .saveDrafts(dir, nextDrafts)
+            .catch(() => {})
+            .finally(() => {
+              store.saved = Math.max(store.saved, change)
+            }),
+        300,
+      ),
     )
   }
 }
@@ -110,8 +133,9 @@ export function projectActions(dir: string) {
       commit(dir, [...entries(), { id, parent: storeFor(dir).state.selected, kind: 'folder', name: 'New folder' }], { drafts: false })
       set(dir, { renaming: id })
     },
-    /** + Endeavor: a draft in the selected folder. Returns its ID, to open it. */
+    /** + Endeavor: a draft in the selected folder. Returns its ID, to open it; `null` before the project has loaded. */
     addDraft: (pipeline: string) => {
+      if (!storeFor(dir).state.data) return null
       const id = `new-${hex()}`
       commit(dir, [...entries(), { id, parent: storeFor(dir).state.selected, kind: 'draft', title: '', pipeline }], { layout: false })
       return id
@@ -138,6 +162,15 @@ export function projectActions(dir: string) {
       // A pipeline just copied in from your library is the one it starts with
       const draft = pipeline ? { ...found, pipeline } : found
       const { id: root } = await api.createRoot(dir, draft, message)
+      // A draft save still waiting would bring the draft back: save the others without it now
+      const store = storeFor(dir)
+      if (store.drafts && store.saved !== store.changed) {
+        clearTimeout(draftTimers.get(dir))
+        const change = ++store.changed
+        store.drafts = store.drafts.filter((d) => d.id !== id)
+        await api.saveDrafts(dir, store.drafts).catch(() => {})
+        store.saved = change
+      }
       await load(dir)
       return root
     },

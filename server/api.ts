@@ -15,7 +15,7 @@ import { handlePipesRoute } from './pipes/api'
 import { handleLibraryRoute } from './library/api'
 import { libraryDir, ready as libraryReady } from './library/repo'
 import { usageView } from './usage'
-import { noteApiOrigin } from './agents/launch'
+import { noteApiOrigin, readRateLimit } from './agents/launch'
 import { markDone, nodeAccept, nodeMessage, nodeOverride, nodeSendBack, nodeRetry, nodeStart, nodeStep, nodeStop, startFirstPipe } from './pipeline/runner'
 import { createRoot, endeavorView, projectEndeavors } from './endeavors/service'
 import { approvalView } from './pipeline/approval-view'
@@ -166,6 +166,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     case 'GET /api/usage':
       send(res, 200, await usageView())
       return
+    case 'GET /api/usage/limit':
+      return send(res, 200, { limit: readRateLimit() })
     case 'GET /api/pipelines':
       return send(res, 200, await pipelinesView(project(url.searchParams.get('project'))))
 

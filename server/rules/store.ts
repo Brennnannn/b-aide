@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { RuleSummary } from '../../shared/api-types'
 import { parseRule, type Rule } from '../../shared/pipeline'
@@ -262,6 +262,3 @@ export async function takeComplete(scope: string, record: RuleChangeRecord): Pro
   const log = await gitMaybe(scope, ['log', '--format=%h %s', `${base}..${tip}`, '--', ...moved.map((n) => `${RULES_DIR}/${n}`)])
   return `${moved.map((n) => `\`${n}\``).join(' and ')} changed on complete since this change began:\n\n${log ?? ''}\n\nYour draft is kept as it was. Compare it with the version in effect now, and redo your change on that version before the user saves.`
 }
-
-/** Whether a path exists, for the user's folder. */
-export const isFolder = (p: string) => existsSync(p) && statSync(p).isDirectory()

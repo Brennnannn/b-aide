@@ -284,7 +284,7 @@ function PipelineEditor({ dir, where, view, pipeline, base, reload, onNotice }: 
               id="add-pipe"
               value=""
               disabled={!addable.length}
-              onChange={(e) => e.target.value && setSteps((s) => [...s, { pipe: e.target.value, appliesTo: 'artifact', starts: 'manually', approves: 'you' }])}
+              onChange={(e) => e.target.value && setSteps((s) => withStep(s, { pipe: e.target.value, appliesTo: 'artifact', starts: 'manually', approves: 'you' }))}
               className={fieldClass}
             >
               <option value="">{addable.length ? 'Pick one' : 'Every pipe is on it'}</option>
@@ -439,4 +439,10 @@ function WhatHappensIf({ steps, label, kindOf, disabled }: { steps: PipelineStep
       )}
     </section>
   )
+}
+
+/** A new step goes last, but before Sign-off when it's on: Sign-off comes after the pipes it signs off. */
+function withStep(steps: PipelineStep[], step: PipelineStep): PipelineStep[] {
+  const signOff = steps.findIndex((s) => s.pipe === SIGN_OFF)
+  return signOff === -1 ? [...steps, step] : [...steps.slice(0, signOff), step, ...steps.slice(signOff)]
 }

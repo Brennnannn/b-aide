@@ -102,7 +102,7 @@ function RuleEditor({ where, name, page }: { where: RulesWhere; name: string | n
   const from = change?.from
   const fromProject = from ? status?.projects.find((p) => p.dir === from.project) : undefined
   const back = from && fromProject ? endeavorPath(fromProject, from.node) : where.base
-  const backLabel = from ? `Back to ${from.label}` : `${where.label} rules`
+  const backLabel = from ? `Back to ${from.label}` : where.scope === 'user' ? where.label : `${where.label} rules`
 
   const act = async (label: string, run: () => Promise<unknown>) => {
     setBusy(label)

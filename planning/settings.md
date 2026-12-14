@@ -56,7 +56,7 @@ No test or build commands: commands a project runs belong in its rules (review c
 
 | Setting | Default | Notes |
 |---|---|---|
-| `escalateAfter` | 3 | Failures of one rule before B-aide opens the task's Dialogue (see [rules.md](rules.md#escalation-threshold)) |
+| `escalateAfter` | 3 | Failures of one rule at one pipe on one unit before the run asks you (see [rules.md](rules.md#when-a-check-keeps-failing)) |
 
 **No approval settings.** Approving a plan (Build plan), granting a one-time override and starting the legislator are yours alone by design ([agents.md](agents.md#what-only-you-decide)). None of them can be automated from Settings.
 

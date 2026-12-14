@@ -6,7 +6,7 @@ import type { AppEvent } from '../../shared/api-types'
 import { emit } from '../events'
 import { readState, updateState, type LiveRun, type SessionAgent, type SessionRecord } from '../state'
 import { logCall, logRun, newToken, startRun, type RunEnd, type RunHandle } from './launch'
-import { loadPrompt, systemText } from './prompts'
+import { systemText } from './prompts'
 
 /**
  * Every agent session B-aide runs, through one path (planning/agents.md, Coming back and When a
@@ -63,8 +63,8 @@ export type AgentJob = {
   root: string
   cwd: string
   pipe?: PipeContext
-  /** The system text's parts before the agentic rules; by default the shared block then the agent's own prompt file. */
-  system?: string[]
+  /** The system text's parts before the agentic rules: the pipe's prompt (or a fixed agent's own) and what code adds around it. */
+  system: string[]
   /** The agentic rules of its pipe, in the order they're injected. */
   rules: AgenticRule[]
   /** From its pipe's file (planning/conceptual/pipeline.md, What a pipe holds). */
@@ -152,7 +152,7 @@ export async function runAgent(job: AgentJob, how: 'fresh' | 'auto' | 'retry' = 
   live.set(record.id, session)
 
   const message = retryMessage && resume ? retryMessage : resume ? await job.resumed(record.id) : await job.fresh(record.id)
-  const system = resume ? '' : await systemText(job.system ?? [loadPrompt('shared'), loadPrompt(job.agent)], job.cwd, job.rules)
+  const system = resume ? '' : await systemText(job.system, job.cwd, job.rules)
   const startedAt = new Date().toISOString()
   const startContext = { value: 0 }
   const queued = state.runs[job.for]?.queued ?? []

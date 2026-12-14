@@ -10,7 +10,7 @@ const MIN_HEIGHT = 80
 const KEEP_ABOVE = 160
 
 /**
- * The terminal panel (planning/ui-todo.md, 10), at the bottom of every page under the work area.
+ * The terminal panel (planning/ui-todo.md, Terminal panel), at the bottom of every page under the work area.
  * Open it with Ctrl+` or by dragging up from the window's bottom edge; it opens on a terminal in
  * the worktree of what you're looking at (the open endeavor's, or the project folder elsewhere),
  * reusing one already there. Drag its top edge to resize, below `MIN_HEIGHT` to close it. Each

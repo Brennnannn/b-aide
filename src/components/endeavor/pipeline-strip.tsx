@@ -1,5 +1,19 @@
 import type { NodeStrip, Segment } from '../../../shared/api-types'
-import { PROGRESS_COLORS, type Progress } from '../status-pill'
+
+/**
+ * Where a node is, in the four colours its step, outline and chip share (decided 2026-12-09):
+ * `needs-work` (red) when the next action is yours (Reply, Accept, Start, Retry), `working`
+ * (yellow) while it carries on without you (Running, Paused, Stale), `complete` (green), and
+ * `unreached` (grey). Hex, because some callers mix them with `color-mix`.
+ */
+export type Progress = 'complete' | 'working' | 'needs-work' | 'unreached'
+
+export const PROGRESS_COLORS: Record<Progress, string> = {
+  complete: '#22c55e', // Tailwind green-500
+  working: '#eab308', // Tailwind yellow-500
+  'needs-work': '#dc2626', // Tailwind red-600
+  unreached: '#6b7280', // Tailwind gray-500
+}
 
 /**
  * Where a node is in its pipeline, shown as one step and its next action: "Check | Reply". The

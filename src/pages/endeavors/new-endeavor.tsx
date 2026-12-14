@@ -17,9 +17,9 @@ const fieldClass =
 
 /**
  * A new root endeavor before its first message (planning/language.md, Folders): its title and
- * pipeline side by side (the default preselected; planning/conceptual/pipeline.md, Publish kinds
- * become pipelines), then the message box. There's no explanation field: your first
- * message is the explanation, and sending it starts the Dialogue. Send waits for both fields.
+ * pipeline side by side (the default preselected; planning/conceptual/pipeline.md), then the
+ * message box. There's no explanation field: your first message is the explanation, and sending
+ * it starts the pipeline's first pipe. Send waits for both fields.
  * Sending creates the root: its slug comes from the title, and it takes the draft's place in the
  * sidebar. Until then nothing is on disk, so leaving it just leaves a draft.
  */
@@ -82,10 +82,9 @@ export function NewEndeavorPage({ project, draft, pipelines, libraryPipelines }:
             mode="full"
             heroId={draft.id}
             title={title || 'New endeavor'}
-            activity={{ stage: null, state: 'open', acting: false }}
             onSend={(text) => void send(text)}
             sendBlocked={blocked}
-            placeholder="Describe what you want. Sending starts the Dialogue."
+            placeholder="Describe what you want. Sending starts the pipeline."
           >
             <div className="flex flex-col gap-3">
               <div className="flex flex-row gap-3">

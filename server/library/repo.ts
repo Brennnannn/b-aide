@@ -194,11 +194,5 @@ export async function libraryStatus(): Promise<LibraryStatus> {
   return { dir: libraryDir, remote, ahead: c?.ahead ?? null, behind: c?.behind ?? null, head, last }
 }
 
-/** The library's commit that last changed `file` (a path in it), short: a copy's `copiedFrom.version`. */
-export async function libraryVersion(file: string): Promise<string | null> {
-  await ready()
-  return (await gitMaybe(libraryDir, ['log', '-1', '--format=%H', LIBRARY_BRANCH, '--', file]))?.trim().slice(0, 7) || null
-}
-
 /** Whether two short-or-long hashes name the same commit. */
 export const sameVersion = (a: string | null | undefined, b: string | null | undefined) => Boolean(a && b && (a.startsWith(b) || b.startsWith(a)))

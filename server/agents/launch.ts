@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { SessionAgent } from '../state'
+import type { SubscriptionLimit } from '../../shared/api-types'
 import { cliEnv, findClaudeCli } from '../claude-cli'
 import { configDir } from '../config'
 
@@ -223,6 +224,7 @@ export async function startRun(spec: RunSpec, events: RunEvents): Promise<RunHan
         const info = event.rate_limit_info ?? event
         const resetsAt = typeof info.resetsAt === 'number' ? new Date(info.resetsAt * 1000).toISOString() : info.resetsAt
         events.onRateLimit?.({ status: String(info.status ?? ''), resetsAt, utilization: info.utilization })
+        noteRateLimit({ status: String(info.status ?? ''), resetsAt: resetsAt ?? null, utilization: typeof info.utilization === 'number' ? info.utilization : null, kind: info.rateLimitType ?? null })
         if (info.status && info.status !== 'allowed' && info.status !== 'allowed_warning') rateLimited = { resetsAt }
         return
       }
@@ -270,7 +272,32 @@ export async function startRun(spec: RunSpec, events: RunEvents): Promise<RunHan
   }
 }
 
-/** One line per run in `~/.b-aide/usage.jsonl` (planning/agents.md, The log), with the settings in force. */
+const limitFile = () => path.join(configDir, 'rate-limit.json')
+
+/**
+ * Keeps the latest `rate_limit_event` any run saw in `~/.b-aide/rate-limit.json`, for Settings >
+ * Limits (chunk 13). Only subscription logins send them; the CLI sends one when a run starts and
+ * when the standing changes, so it's as fresh as the last run.
+ */
+function noteRateLimit(limit: Omit<SubscriptionLimit, 'at'>) {
+  try {
+    mkdirSync(configDir, { recursive: true })
+    writeFileSync(limitFile(), JSON.stringify({ ...limit, at: new Date().toISOString() }, null, 2) + '\n')
+  } catch {
+    // A reading we couldn't keep only leaves the meter a run behind
+  }
+}
+
+/** The latest subscription reading, or `null` before any run has sent one. */
+export function readRateLimit(): SubscriptionLimit | null {
+  try {
+    return existsSync(limitFile()) ? (JSON.parse(readFileSync(limitFile(), 'utf8')) as SubscriptionLimit) : null
+  } catch {
+    return null
+  }
+}
+
+/** One line per run in `~/.b-aide/usage.jsonl` (planning/agents.md, Measuring and tuning), with the settings in force. */
 export function logRun(entry: Record<string, unknown>) {
   mkdirSync(configDir, { recursive: true })
   appendFileSync(path.join(configDir, 'usage.jsonl'), JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n')

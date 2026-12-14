@@ -210,23 +210,6 @@ export function readConversation(dir: string, unit: string, pipe: string): Dialo
   return existsSync(file) ? (parseDialogue(readFileSync(file, 'utf8')) ?? []) : []
 }
 
-// ---- Commits on the endeavor branch ----
-
-/**
- * **Record** in the endeavor worktree: commits exactly `files` (repo-relative; deletions
- * included) on the endeavor branch, as you, with B-aide's trailers. Planning commits are the
- * only commits made there, and only code makes them.
- */
-export async function commitInEndeavor(dir: string, root: string, files: string[], message: string): Promise<string | null> {
-  const worktree = endeavorWorktree(dir, root)
-  if (!worktree || !files.length) return null
-  await git(worktree, ['add', '--all', '--', ...files])
-  if ((await gitMaybe(worktree, ['diff', '--cached', '--quiet'])) !== null) return null
-  await git(worktree, ['commit', '--quiet', '-F', '-', '--', ...files], { input: message })
-  notePending(dir, worktree, files, false)
-  return git(worktree, ['rev-parse', 'HEAD'])
-}
-
 // ---- The sidebar layout (planning/language.md, Folders) ----
 
 /** `layout.json` from the `b-aide/_layout` branch; empty when there isn't one yet. */

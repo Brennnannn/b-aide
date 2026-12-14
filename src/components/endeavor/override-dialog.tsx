@@ -9,7 +9,7 @@ type OverrideDialogProps = {
 }
 
 /**
- * Asks why you override a rule that escalated (planning/rules.md, When review fails: a one-time
+ * Asks why you override a rule that escalated (planning/rules.md, When a check keeps failing: a one-time
  * override). A native `<dialog>`: the reason is required, since the approval records it as
  * `B-aide-Override: <rule> (<reason>)`, and the agent reads it as your reply.
  *

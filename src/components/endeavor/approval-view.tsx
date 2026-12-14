@@ -4,7 +4,7 @@ import type { ApprovalView as ApprovalData, FileDiff } from '../../../shared/api
 import { api } from '../../lib/api'
 import { Actions } from '../actions'
 import { Markdown } from '../markdown'
-import { PROGRESS_COLORS } from '../status-pill'
+import { PROGRESS_COLORS } from './pipeline-strip'
 import { Diff } from './sign-off'
 
 /**

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { AlertTriangle, FileDiff as FileIcon, GitMerge, Wrench } from 'lucide-react'
 import { Disclosure } from '@ui'
 import type { Carried, FileDiff, ProcedureStep, SignOffReport } from '../../../shared/api-types'
-import { RuleSteps } from './procedure'
+import { RuleSteps } from './rule-steps'
 
 /**
  * Sign-off's report (planning/pipeline-build.md, chunk 8, decided 2026-12-10), the body of the

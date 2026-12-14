@@ -571,7 +571,7 @@ export async function answerPipeStep(dir: string, pipeId: string, unit: string, 
 }
 
 /**
- * Override (planning/rules.md, When review fails): a rule that escalated counts as passed on this
+ * Override (planning/rules.md, When a check keeps failing): a rule that escalated counts as passed on this
  * unit until the approval lands, which records it as a `B-aide-Override:` trailer. Your reason
  * goes into the conversation, and the agent carries on.
  */

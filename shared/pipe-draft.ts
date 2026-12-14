@@ -5,7 +5,7 @@
  * differ between two versions. Shared by the local API and the UI. No Node or DOM imports.
  */
 
-import { PIPE_DEFAULTS, SIGN_OFF, type CopiedFrom, type Pipe, type TurnLimit } from './pipeline'
+import { PIPE_DEFAULTS, type CopiedFrom, type Pipe, type TurnLimit } from './pipeline'
 
 export type PipeKind = Pipe['kind']
 
@@ -133,5 +133,3 @@ export function changeLines(before: PipeDraft | null, after: PipeDraft): string[
     return [`${PIPE_FIELDS[f]}: ${pipeFieldText(before, f)} → ${pipeFieldText(after, f)}.`]
   })
 }
-
-export const isSignOff = (id: string | null) => id === SIGN_OFF

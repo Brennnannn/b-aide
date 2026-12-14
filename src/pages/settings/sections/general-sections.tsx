@@ -1,8 +1,11 @@
+import { useEffect, useState } from 'react'
 import { Gauge, Palette, TriangleAlert } from 'lucide-react'
 import { FormField, SelectField } from '@ui'
 import { THEME_OPTIONS, type Settings } from '../settings-model'
-import { Hint, useSettingsForm } from './shared'
+import { Hint } from './shared'
 import type { SettingsSection } from '../settings-section'
+import type { SubscriptionLimit } from '../../../../shared/api-types'
+import { api } from '../../../lib/api'
 
 const positiveWhole = (value: unknown) => (value === '' || /^[1-9]\d*$/.test(String(value)) ? undefined : ['A whole number, 1 or more'])
 
@@ -28,7 +31,7 @@ export function EscalationSection() {
         type="number"
         min={1}
         label="Escalate after"
-        info="Failures of one rule before B-aide stops and opens the task's Dialogue with you."
+        info="Times one rule may fail at a pipe's exit before the run stops and asks you: Override the rule or reply."
         className="p-2"
         validation={positiveWhole}
       />
@@ -39,75 +42,68 @@ export function EscalationSection() {
 export function LimitsSection() {
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col sm:flex-row gap-4">
-        <FormField<Settings>
-          fieldName="limits.dailySpendUsd"
-          type="number"
-          min={0}
-          step="0.01"
-          label="Daily spend cap (USD)"
-          placeholder="Off"
-          className="p-2"
-        />
-        <FormField<Settings>
-          fieldName="limits.endeavorSpendUsd"
-          type="number"
-          min={0}
-          step="0.01"
-          label="Per-endeavor spend cap (USD)"
-          placeholder="Off"
-          className="p-2"
-        />
-      </div>
+      <SubscriptionUsage />
       <Hint>
-        Caps apply to API-key connections only, and stop new runs from starting; a run already going finishes. On a subscription,
-        the dollar figure is an estimate at API prices, not what you pay. Hitting the subscription's usage limit pauses runs until it
-        resets.
+        Hitting the subscription's usage limit pauses runs until it resets; they carry on by themselves. Spend caps for API-key
+        connections come once runs can use one.
       </Hint>
-      <UsageSummary />
     </div>
   )
 }
 
-// TEMPORARY: sample figures until the API reads `rate_limit_event` and `~/.b-aide/usage.jsonl`
-const SAMPLE_SUBSCRIPTION = { utilization: 0.62, resetsAt: new Date(Math.ceil((Date.now() + 100 * 60_000) / 900_000) * 900_000).toISOString() }
-const SAMPLE_API_SPEND = { todayUsd: 3.42, topEndeavor: { title: 'Checkout', usd: 19.96 } }
+const clock = new Intl.DateTimeFormat('en', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+const ago = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 
-const money = new Intl.NumberFormat('en', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 })
-const clock = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit' })
+/** How long ago an ISO time was, roughly: "5 minutes ago", "yesterday". */
+function since(iso: string) {
+  const minutes = Math.round((new Date(iso).getTime() - Date.now()) / 60_000)
+  if (minutes > -60) return ago.format(minutes, 'minute')
+  if (minutes > -60 * 24) return ago.format(Math.round(minutes / 60), 'hour')
+  return ago.format(Math.round(minutes / (60 * 24)), 'day')
+}
+
+/** What the CLI calls each standing, in words. */
+const STANDING: Record<string, string> = { allowed: 'Within the limit', allowed_warning: 'Close to the limit', rejected: 'At the limit' }
 
 /**
- * Where you stand, per connection (planning/settings.md, Limits): on a subscription, how much of
- * its usage limit is used and when it resets; on an API key, today's spend and the endeavor that
- * has spent most, each against its cap when one is set.
+ * Where you stand on the subscription (planning/settings.md, Limits): the latest reading a run
+ * saw (`rate_limit_event`), its share used when the CLI gives one, and when it resets. Nothing
+ * before the first run on a subscription login sends one.
  */
-function UsageSummary() {
-  const { form } = useSettingsForm()
-  const daily = Number(form.limits.dailySpendUsd) || null
-  const perEndeavor = Number(form.limits.endeavorSpendUsd) || null
+function SubscriptionUsage() {
+  const [limit, setLimit] = useState<SubscriptionLimit | null | undefined>(undefined)
+  useEffect(() => {
+    api
+      .subscriptionLimit()
+      .then((r) => setLimit(r.limit))
+      .catch(() => setLimit(null))
+  }, [])
+  const reset = limit?.resetsAt ? new Date(limit.resetsAt) : null
+  const resetPassed = reset !== null && reset.getTime() < Date.now()
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <div className="rounded-lg border border-trim p-3 flex flex-col gap-1.5">
-        <span className="text-xs uppercase tracking-wider text-text-muted">Subscription usage</span>
-        <Meter share={SAMPLE_SUBSCRIPTION.utilization} />
-        <span className="text-sm">
-          {Math.round(SAMPLE_SUBSCRIPTION.utilization * 100)}% of the limit used · resets {clock.format(new Date(SAMPLE_SUBSCRIPTION.resetsAt))}
-        </span>
-        <Hint>At the limit, runs pause and carry on by themselves when it resets.</Hint>
-      </div>
-      <div className="rounded-lg border border-trim p-3 flex flex-col gap-1.5">
-        <span className="text-xs uppercase tracking-wider text-text-muted">API-key spend</span>
-        {daily && <Meter share={SAMPLE_API_SPEND.todayUsd / daily} />}
-        <span className="text-sm">
-          Today {money.format(SAMPLE_API_SPEND.todayUsd)}
-          {daily && <span className="text-text-muted"> of {money.format(daily)}</span>}
-        </span>
-        <span className="text-sm">
-          Most by one endeavor: {SAMPLE_API_SPEND.topEndeavor.title}, {money.format(SAMPLE_API_SPEND.topEndeavor.usd)}
-          {perEndeavor && <span className="text-text-muted"> of {money.format(perEndeavor)}</span>}
-        </span>
-        <Hint>From each run's logged cost. Each endeavor's own cost is on its card.</Hint>
-      </div>
+    <div className="max-w-md rounded-lg border border-trim p-3 flex flex-col gap-1.5">
+      <span className="text-xs uppercase tracking-wider text-text-muted">Subscription usage</span>
+      {limit === undefined ? (
+        <span className="text-sm text-text-muted">Loading…</span>
+      ) : limit === null ? (
+        <span className="text-sm text-text-muted">No reading yet. The next run on a subscription login brings one.</span>
+      ) : (
+        <>
+          {limit.utilization !== null && !resetPassed && <Meter share={limit.utilization} />}
+          <span className="text-sm">
+            {resetPassed
+              ? 'The last window has reset since'
+              : limit.utilization !== null
+                ? `${Math.round(limit.utilization * 100)}% of the limit used`
+                : (STANDING[limit.status] ?? limit.status)}
+            {reset && !resetPassed && ` · resets ${clock.format(reset)}`}
+          </span>
+          <span className="text-xs text-text-muted">
+            As of the last run, {since(limit.at)}
+            {limit.kind && ` · ${limit.kind.replace(/_/g, ' ')} window`}
+          </span>
+        </>
+      )}
     </div>
   )
 }
@@ -128,8 +124,8 @@ export const escalationSection: SettingsSection = {
   id: 'escalation',
   label: 'Escalation',
   icon: TriangleAlert,
-  description: 'When B-aide stops a task and asks you. Approving plans, overrides and rule changes are always yours.',
+  description: 'When a run stops and asks you. Accepting approvals, overrides and rule changes are always yours.',
   Component: EscalationSection,
 }
 
-export const limitsSection: SettingsSection = { id: 'limits', label: 'Limits', icon: Gauge, description: 'What B-aide may spend, and where you stand.', Component: LimitsSection }
+export const limitsSection: SettingsSection = { id: 'limits', label: 'Limits', icon: Gauge, description: 'Where you stand on your subscription.', Component: LimitsSection }

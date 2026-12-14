@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 /**
- * B-aide's git (planning/language.md, Git and Four git moves). Everything here shells out to
+ * B-aide's git (planning/language.md, Git and Three git moves). Everything here shells out to
  * the git on PATH; nothing checks out `complete` or moves a branch except through `advance`,
  * which is a compare-and-swap.
  */

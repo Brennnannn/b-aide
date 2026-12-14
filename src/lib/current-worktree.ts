@@ -6,7 +6,7 @@ import { findRoot } from '../pages/endeavors/project-store'
 /**
  * Where a terminal opened now should run: the open endeavor's worktree (its root's, under
  * `~/.b-aide/wt/<project key>/<root>`, with that worktree's port), or the first project's folder anywhere
- * else. A task's worktree isn't offered yet (see ui-todo).
+ * else. A consolidated unit's own worktree isn't offered yet (see ui-todo).
  */
 export function useCurrentWorktree(): Worktree {
   const { pathname } = useLocation()
